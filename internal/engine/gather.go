@@ -69,6 +69,8 @@ func (b *bot) see(name string, x, y, w, h, variation int) bool {
 }
 
 // findYOffset is Natro's GetYOffset: find the honey/pollen bar to learn where Roblox's UI starts.
+// It tries Natro's picture first, then the "Pollen" label's shape (Roblox's newer text rendering
+// and taller top bar don't match Natro's picture).
 func (b *bot) findYOffset() {
 	w := b.e.Rect.W
 	for i := 0; i < 20; i++ {
@@ -78,6 +80,10 @@ func (b *bot) findYOffset() {
 				b.offY = p.Y - 14
 				return
 			}
+		}
+		if p, _, ok := vision.FindShape(b.grab(w/2-60, 0, 260, 160), vision.LoadShape("pollenlabel", vision.DarkText), 0.85); ok {
+			b.offY = p.Y - 11
+			return
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -90,19 +96,44 @@ func (b *bot) readPack() int {
 	return b.packPct
 }
 
-func (b *bot) atHive() bool { // "Collect pollen / make honey" banner under the top bar
-	return b.see("colhey", b.e.Rect.W/2-150, b.offY+40, 350, 60, 5)
+// collectPollen spots the "To Make Honey, Collect Pollen" banner by its text shape.
+func (b *bot) collectPollen() bool {
+	_, _, ok := vision.FindShape(b.grab(b.e.Rect.W/2-230, b.offY+30, 460, 110), vision.LoadShape("collectpollen", vision.LightText), 0.85)
+	return ok
+}
+
+// banner reports whether an E-prompt banner is showing under the honey/pollen bar.
+func (b *bot) banner() bool {
+	return vision.HasBanner(b.grab(b.e.Rect.W/2-140, b.offY+42, 280, 54), image.Rect(0, 0, 280, 54))
+}
+
+// atHive: the hive banner ("Collect pollen" or "Make honey") is under the top bar. Right after a
+// respawn the only banner that can show is the hive's own.
+func (b *bot) atHive() bool {
+	return b.see("colhey", b.e.Rect.W/2-150, b.offY+40, 350, 60, 5) || b.collectPollen() || b.banner()
 }
 
 func (b *bot) confirmAtHive() bool { // the E prompt at a hive
 	x, y := b.e.Rect.W/2-200, b.offY
 	img := b.grab(x, y, 400, 125)
-	return vision.Has(img, vision.MustLoad("makehoney"), image.Rectangle{}, 2) || vision.Has(img, vision.MustLoad("collectpollen"), image.Rectangle{}, 2)
+	return vision.Has(img, vision.MustLoad("makehoney"), image.Rectangle{}, 2) || vision.Has(img, vision.MustLoad("collectpollen"), image.Rectangle{}, 2) ||
+		b.collectPollen() || b.banner()
 }
 
-func (b *bot) eButton() (img *image.RGBA, ok bool) {
-	img = b.grab(b.e.Rect.W/2-200, b.offY+36, 400, 120)
-	return img, vision.Has(img, vision.MustLoad("e_button"), image.Rectangle{}, 2)
+// eButton reports an E prompt. makeHoney is true when it's the hive's "Make Honey" prompt rather
+// than "Collect Pollen" (either Natro's picture matched, or a banner shows that isn't Collect Pollen).
+func (b *bot) eButton() (makeHoney, ok bool) {
+	img := b.grab(b.e.Rect.W/2-200, b.offY+36, 400, 120)
+	if vision.Has(img, vision.MustLoad("makehoney"), image.Rectangle{}, 2) {
+		return true, true
+	}
+	if vision.Has(img, vision.MustLoad("e_button"), image.Rectangle{}, 2) {
+		return false, true
+	}
+	if b.banner() {
+		return !b.collectPollen(), true
+	}
+	return false, false
 }
 
 func (b *bot) parkMouse() { win.MouseMove(b.e.Rect.X+350, b.e.Rect.Y+b.offY+100) }
@@ -141,10 +172,11 @@ func (b *bot) wait(ctx context.Context, d time.Duration, held map[string]bool) e
 func (b *bot) sleep(d time.Duration) error { return b.wait(b.ctx, d, nil) }
 
 func (b *bot) tap(key string, times int) error {
-	gap := time.Duration(max(b.cfg.Settings.KeyDelayMs, 20)) * time.Millisecond
+	// Roblox reads keys once a frame, so a press has to last at least a frame or two to count
+	gap := time.Duration(max(b.cfg.Settings.KeyDelayMs, 20)+60) * time.Millisecond
 	for i := 0; i < times; i++ {
 		win.KeyDown(key)
-		time.Sleep(15 * time.Millisecond)
+		time.Sleep(45 * time.Millisecond)
 		win.KeyUp(key)
 		if err := b.sleep(gap); err != nil {
 			return err
@@ -299,7 +331,7 @@ func (b *bot) gotoRamp() error {
 // gotoCannon walks along the wall to the red cannon and checks it's there (Natro's nm_gotoCannon).
 func (b *bot) gotoCannon() error {
 	w := b.e.Rect.W
-	cannon := func() bool { return b.see("redcannon", w/2-200, b.offY, 400, 125, 2) }
+	cannon := func() bool { return b.see("redcannon", w/2-200, b.offY, 400, 125, 2) || b.banner() }
 	b.parkMouse()
 	for attempt := 1; attempt <= 10; attempt++ {
 		ctx, cancel := context.WithCancel(b.ctx)
@@ -379,54 +411,64 @@ func (b *bot) healthDead() bool {
 	return in(r) && in(g) && in(bl)
 }
 
-// setHiveCamera spins the camera until it sees honeycomb, then turns to face away from the hive
-// (Natro's nm_SetHiveCameraDirection). That fixed direction is what every path assumes.
-func (b *bot) setHiveCamera(rotations int) (bool, error) {
+// setHiveCamera points the camera away from the hive, which is the direction every path assumes
+// (Natro's nm_SetHiveCameraDirection). Natro looks for exact honeycomb colours; Lune instead turns
+// the camera all the way round in 45° steps, scores each view by how much lit honeycomb is in the
+// middle of the screen, and turns to face directly away from the best one. That copes with
+// graphics settings, day/night and zoom, and it can tell when the camera keys aren't working.
+func (b *bot) setHiveCamera() (bool, error) {
 	w, h := b.e.Rect.W, b.e.Rect.H
-	need := w * w / 3200
-	down := false
-	tries := 8 / rotations * 2
-	best, bestWhich := 0, ""
-	var bestImg *image.RGBA
-	defer func() {
-		if best < need && bestImg != nil {
-			path := saveDebug("hive-not-found", b.grab(0, 0, w, h))
-			b.e.Log("warn", fmt.Sprintf("Hive colours: best %d of %d needed (%s). Saved what Lune saw to %s", best, need, orNone(bestWhich), path))
-		}
-	}()
-	for i := 1; i <= tries; i++ {
-		if err := b.sleep(time.Duration(250+b.cfg.Settings.KeyDelayMs) * time.Millisecond); err != nil {
+	region := image.Rect(w/3, b.offY+130, 2*w/3, 3*h/4)
+	settle := time.Duration(300+b.cfg.Settings.KeyDelayMs) * time.Millisecond
+	scores := make([]float64, 8)
+	shots := make([]*image.RGBA, 0, 9)
+	moved := 0.0
+	for i := 0; i <= 8; i++ {
+		if err := b.sleep(settle); err != nil {
 			return false, err
 		}
-		img := b.grab(0, 3*h/4, w, h/4)
-		if c, which := colourScore(img, "hive.", 4, need); c > best || bestImg == nil {
-			best, bestWhich, bestImg = c, which, img
+		img := b.grab(0, 0, w, h)
+		if i > 0 {
+			moved = max(moved, vision.Diff(shots[i-1], img, 8))
 		}
-		for _, name := range natro.Images("hive.") {
-			if vision.Count(img, vision.MustLoad(name), image.Rectangle{}, 4, need) >= need {
-				best = need
-				if err := b.tap(kRotRight, 4); err != nil {
-					return false, err
-				}
-				if down {
-					if err := b.tap(kRotUp, 1); err != nil {
-						return false, err
-					}
-				}
-				return true, b.tap(kZoomOut, 5)
-			}
+		shots = append(shots, img)
+		if i == 8 {
+			break // back where we started
 		}
-		if err := b.tap(kRotRight, rotations); err != nil {
+		scores[i] = vision.AmberShare(img, region, 4)
+		if err := b.tap(kRotRight, 1); err != nil {
 			return false, err
-		}
-		if i == tries/2 {
-			down = !down
-			if err := b.tap(map[bool]string{true: kRotDown, false: kRotUp}[down], 1); err != nil {
-				return false, err
-			}
 		}
 	}
-	return false, nil
+	best := 0
+	for i, sc := range scores {
+		if sc > scores[best] {
+			best = i
+		}
+	}
+	pct := make([]string, 8)
+	for i, sc := range scores {
+		pct[i] = fmt.Sprintf("%.0f%%", sc*100)
+	}
+	b.e.Log("info", fmt.Sprintf("Honeycomb in view at each 45° turn: %s", strings.Join(pct, " ")))
+	fail := func(why string) (bool, error) {
+		path := saveDebug("hive-camera", montage(shots, 6))
+		b.e.Log("warn", why+" Saved the 8 camera views to "+path)
+		return false, nil
+	}
+	if moved < 3 {
+		return fail("The camera didn't turn when Lune pressed the rotate key (.). Click into Roblox once, check Shift Lock is off, and that Roblox's camera keys aren't rebound.")
+	}
+	if full := vision.Diff(shots[0], shots[8], 8); full > 25 {
+		b.e.Log("warn", fmt.Sprintf("After 8 turns the view didn't come back to the start (difference %.0f). Each press may not be 45°.", full))
+	}
+	if scores[best] < 0.02 || scores[best] < 2*scores[(best+4)%8]+0.01 {
+		return fail("Couldn't tell which way the hive is.")
+	}
+	if err := b.tap(kRotRight, (best+4)%8); err != nil { // face away from the hive
+		return false, err
+	}
+	return true, b.tap(kZoomOut, 5)
 }
 
 // detectSpawn looks for the spawn pad colours (Natro's nm_DetectSpawn).
@@ -558,7 +600,7 @@ func (b *bot) reset(convert bool) error {
 				continue
 			}
 		}
-		ok, err := b.setHiveCamera(4)
+		ok, err := b.setHiveCamera()
 		if err != nil {
 			return err
 		}
@@ -608,7 +650,7 @@ func (b *bot) findHiveSlot() (bool, error) {
 
 // convert makes honey at the hive until the backpack is empty (Natro's nm_convert, without balloons).
 func (b *bot) convert() error {
-	img, ok := b.eButton()
+	makeHoney, ok := b.eButton()
 	if !b.hiveConfirmed || !ok {
 		return nil
 	}
@@ -616,9 +658,6 @@ func (b *bot) convert() error {
 		win.KeyDown(kE)
 		time.Sleep(100 * time.Millisecond)
 		win.KeyUp(kE)
-	}
-	if vision.Has(img, vision.MustLoad("makehoney"), image.Rectangle{}, 2) {
-		press()
 	}
 	b.pack.Reset()
 	if b.readPack() == 0 {
@@ -629,8 +668,12 @@ func (b *bot) convert() error {
 			return nil
 		}
 	}
+	if makeHoney {
+		press()
+	}
 	b.e.Log("info", "Converting honey")
 	start := time.Now()
+	last, lastDrop := b.readPack(), time.Now()
 	for time.Since(start) < 5*time.Minute {
 		if err := b.sleep(time.Second); err != nil {
 			return err
@@ -638,12 +681,23 @@ func (b *bot) convert() error {
 		if err := b.refresh(); err != nil {
 			return err
 		}
-		img, ok := b.eButton()
-		if vision.Has(img, vision.MustLoad("makehoney"), image.Rectangle{}, 2) {
-			press()
-		}
-		if !ok || b.readPack() == 0 {
+		pct := b.readPack()
+		if pct == 0 {
 			break
+		}
+		if pct < last {
+			last, lastDrop = pct, time.Now()
+		}
+		// pressing E toggles making honey, so only press again when the backpack has stopped emptying
+		if time.Since(lastDrop) > 12*time.Second {
+			makeHoney, ok := b.eButton()
+			if !ok {
+				break
+			}
+			if makeHoney {
+				press()
+			}
+			lastDrop = time.Now()
 		}
 	}
 	b.e.Log("done", fmt.Sprintf("Converted in %s", time.Since(start).Round(time.Second)))

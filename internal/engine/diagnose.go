@@ -69,15 +69,18 @@ func (e *Engine) Diagnose() {
 	full := win.CaptureGame(e.Rect, 0, 0, 0, 0)
 	path := saveDebug("view", full)
 	r, g, bl := vision.Pixel(full, w/2+62, b.offY+6)
-	_, eb := b.eButton()
+	makeHoney, eb := b.eButton()
+	blue, white := vision.Banner(full, image.Rect(w/2-140, b.offY+42, w/2+140, b.offY+96))
+	amber := vision.AmberShare(full, image.Rect(w/3, b.offY+130, 2*w/3, 3*h/4), 4)
 	hive, hiveWhich := colourScore(b.grab(0, 3*h/4, w, h/4), "hive.", 4, need)
 	spawn, spawnWhich := colourScore(b.grab(0, 0, w, h/4), "spawn.", 5, need)
 
 	e.Log("info", fmt.Sprintf("Game area %d×%d at (%d,%d), top bar offset %d", w, h, e.Rect.X, e.Rect.Y, b.offY))
-	e.Log("info", fmt.Sprintf("At hive banner: %s · E prompt: %s · Make honey: %s · Red cannon: %s",
-		yes[b.atHive()], yes[eb], yes[b.confirmAtHive()], yes[b.see("redcannon", w/2-200, b.offY, 400, 125, 2)]))
+	e.Log("info", fmt.Sprintf("At hive: %s · E prompt: %s · Make honey prompt: %s · Collect pollen text: %s · Red cannon (Natro picture): %s",
+		yes[b.atHive()], yes[eb], yes[eb && makeHoney], yes[b.collectPollen()], yes[b.see("redcannon", w/2-200, b.offY, 400, 125, 2)]))
+	e.Log("info", fmt.Sprintf("Prompt banner: %.0f%% blue, %.0f%% white · Honeycomb in the middle of the screen: %.0f%%", blue*100, white*100, amber*100))
 	e.Log("info", fmt.Sprintf("Backpack pixel #%02X%02X%02X → %d%%", r, g, bl, vision.BackpackPercent(r, g, bl)))
-	e.Log("info", fmt.Sprintf("Hive colours in the bottom quarter: %d of %d needed (best: %s)", hive, need, orNone(hiveWhich)))
+	e.Log("info", fmt.Sprintf("Natro hive colours in the bottom quarter: %d of %d (best: %s)", hive, need, orNone(hiveWhich)))
 	e.Log("info", fmt.Sprintf("Spawn pad colours in the top quarter: %d of %d needed (best: %s)", spawn, need, orNone(spawnWhich)))
 	if path != "" {
 		e.Log("info", "Saved what Lune sees to "+path)
@@ -89,4 +92,27 @@ func orNone(s string) string {
 		return "none"
 	}
 	return s
+}
+
+// montage tiles screenshots into one small image (each shrunk by scale), 4 per row.
+func montage(shots []*image.RGBA, scale int) *image.RGBA {
+	if len(shots) == 0 {
+		return image.NewRGBA(image.Rect(0, 0, 1, 1))
+	}
+	sw, sh := shots[0].Bounds().Dx()/scale, shots[0].Bounds().Dy()/scale
+	cols := min(4, len(shots))
+	rows := (len(shots) + cols - 1) / cols
+	out := image.NewRGBA(image.Rect(0, 0, sw*cols+4*(cols-1), sh*rows+4*(rows-1)))
+	for k, s := range shots {
+		ox, oy := (k%cols)*(sw+4), (k/cols)*(sh+4)
+		sb := s.Bounds()
+		for y := 0; y < sh; y++ {
+			for x := 0; x < sw; x++ {
+				i := s.PixOffset(sb.Min.X+x*scale, sb.Min.Y+y*scale)
+				j := out.PixOffset(ox+x, oy+y)
+				copy(out.Pix[j:j+4], s.Pix[i:i+4])
+			}
+		}
+	}
+	return out
 }
