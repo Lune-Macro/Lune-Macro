@@ -1,0 +1,1013 @@
+{
+ "categories": [
+  {
+   "id": "tools",
+   "name": "Collectors"
+  },
+  {
+   "id": "masks",
+   "name": "Masks"
+  },
+  {
+   "id": "bags",
+   "name": "Bags"
+  },
+  {
+   "id": "guards",
+   "name": "Guards"
+  },
+  {
+   "id": "boots",
+   "name": "Boots"
+  },
+  {
+   "id": "belts",
+   "name": "Belts"
+  },
+  {
+   "id": "amulets",
+   "name": "Amulets"
+  },
+  {
+   "id": "sprinklers",
+   "name": "Sprinklers"
+  },
+  {
+   "id": "gliders",
+   "name": "Parachutes & gliders"
+  },
+  {
+   "id": "beequips",
+   "name": "Beequips"
+  }
+ ],
+ "slots": [
+  {
+   "id": "tool",
+   "name": "Collector",
+   "cat": "tools"
+  },
+  {
+   "id": "mask",
+   "name": "Mask",
+   "cat": "masks"
+  },
+  {
+   "id": "bag",
+   "name": "Bag",
+   "cat": "bags"
+  },
+  {
+   "id": "guard_left",
+   "name": "Left guard",
+   "cat": "guards"
+  },
+  {
+   "id": "guard_right",
+   "name": "Right guard",
+   "cat": "guards"
+  },
+  {
+   "id": "boots",
+   "name": "Boots",
+   "cat": "boots"
+  },
+  {
+   "id": "belt",
+   "name": "Belt",
+   "cat": "belts"
+  },
+  {
+   "id": "sprinkler",
+   "name": "Sprinkler",
+   "cat": "sprinklers"
+  },
+  {
+   "id": "glider",
+   "name": "Glider",
+   "cat": "gliders"
+  }
+ ],
+ "items": [
+  {
+   "id": "scooper",
+   "name": "Scooper",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "rake",
+   "name": "Rake",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "clippers",
+   "name": "Clippers",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "magnet",
+   "name": "Magnet",
+   "cat": "tools",
+   "slot": "tool",
+   "stats": [
+    "Collects 2 pollen from 9 patches every 0.8 s, surround pattern"
+   ]
+  },
+  {
+   "id": "vacuum",
+   "name": "Vacuum",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "super-scooper",
+   "name": "Super-Scooper",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "pulsar",
+   "name": "Pulsar",
+   "cat": "tools",
+   "slot": "tool",
+   "stats": [
+    "Range 29 flowers, surround pattern",
+    "Costs 125,000 honey (Pro Shop)"
+   ]
+  },
+  {
+   "id": "electro-magnet",
+   "name": "Electro-Magnet",
+   "cat": "tools",
+   "slot": "tool",
+   "stats": [
+    "Collects 4 pollen from 9 patches every 0.5 s, surround pattern",
+    "Pro Shop"
+   ]
+  },
+  {
+   "id": "honey-dipper",
+   "name": "Honey Dipper",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "bubble-wand",
+   "name": "Bubble Wand",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "scythe",
+   "name": "Scythe",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "golden-rake",
+   "name": "Golden Rake",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "spark-staff",
+   "name": "Spark Staff",
+   "cat": "tools",
+   "slot": "tool",
+   "stats": [
+    "Range 81 flowers",
+    "Collects from the 3 flowers with the most pollen",
+    "Costs 60,000,000 honey (Mountain Top Shop)"
+   ]
+  },
+  {
+   "id": "scissors",
+   "name": "Scissors",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "porcelain-dipper",
+   "name": "Porcelain Dipper",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "petal-wand",
+   "name": "Petal Wand",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "dark-scythe",
+   "name": "Dark Scythe",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "tide-popper",
+   "name": "Tide Popper",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "gummyballer",
+   "name": "Gummyballer",
+   "cat": "tools",
+   "slot": "tool"
+  },
+  {
+   "id": "sticker-seeker",
+   "name": "Sticker-Seeker",
+   "cat": "tools",
+   "slot": "tool",
+   "stats": [
+    "Collects 10 pollen from 13 patches every second",
+    "Can find Stickers in fields",
+    "Unlocks Sticker-Seeker quests"
+   ]
+  },
+  {
+   "id": "mega-scooper",
+   "name": "Mega-Scooper",
+   "cat": "tools",
+   "slot": "tool",
+   "unverified": true,
+   "note": "Couldn't confirm this tool exists in the current game."
+  },
+  {
+   "id": "helmet",
+   "name": "Helmet",
+   "cat": "masks",
+   "slot": "mask"
+  },
+  {
+   "id": "propeller-hat",
+   "name": "Propeller Hat",
+   "cat": "masks",
+   "slot": "mask"
+  },
+  {
+   "id": "beekeeper-s-mask",
+   "name": "Beekeeper's Mask",
+   "cat": "masks",
+   "slot": "mask"
+  },
+  {
+   "id": "strange-goggles",
+   "name": "Strange Goggles",
+   "cat": "masks",
+   "slot": "mask"
+  },
+  {
+   "id": "honey-mask",
+   "name": "Honey Mask",
+   "cat": "masks",
+   "slot": "mask"
+  },
+  {
+   "id": "bubble-mask",
+   "name": "Bubble Mask",
+   "cat": "masks",
+   "slot": "mask",
+   "stats": [
+    "+15% instant blue conversion"
+   ]
+  },
+  {
+   "id": "fire-mask",
+   "name": "Fire Mask",
+   "cat": "masks",
+   "slot": "mask",
+   "stats": [
+    "+15% instant red conversion"
+   ]
+  },
+  {
+   "id": "gummy-mask",
+   "name": "Gummy Mask",
+   "cat": "masks",
+   "slot": "mask",
+   "stats": [
+    "+10% instant goo conversion"
+   ]
+  },
+  {
+   "id": "diamond-mask",
+   "name": "Diamond Mask",
+   "cat": "masks",
+   "slot": "mask",
+   "stats": [
+    "+15% instant blue conversion",
+    "Highest capacity of any hat"
+   ]
+  },
+  {
+   "id": "demon-mask",
+   "name": "Demon Mask",
+   "cat": "masks",
+   "slot": "mask",
+   "stats": [
+    "+15% instant red conversion"
+   ]
+  },
+  {
+   "id": "mondo-b-b-m-mask",
+   "name": "Mondo B.B.M. Mask",
+   "cat": "masks",
+   "slot": "mask",
+   "unverified": true,
+   "note": "Listed from your spec; the exact in-game name wasn't confirmed."
+  },
+  {
+   "id": "b-b-m-mask",
+   "name": "B.B.M. Mask",
+   "cat": "masks",
+   "slot": "mask",
+   "unverified": true,
+   "note": "Listed from your spec; couldn't confirm it exists."
+  },
+  {
+   "id": "pouch",
+   "name": "Pouch",
+   "cat": "bags",
+   "slot": "bag"
+  },
+  {
+   "id": "jar",
+   "name": "Jar",
+   "cat": "bags",
+   "slot": "bag"
+  },
+  {
+   "id": "backpack",
+   "name": "Backpack",
+   "cat": "bags",
+   "slot": "bag"
+  },
+  {
+   "id": "canister",
+   "name": "Canister",
+   "cat": "bags",
+   "slot": "bag",
+   "stats": [
+    "+25% convert rate"
+   ]
+  },
+  {
+   "id": "mega-jug",
+   "name": "Mega-Jug",
+   "cat": "bags",
+   "slot": "bag",
+   "stats": [
+    "+40% convert rate"
+   ]
+  },
+  {
+   "id": "compressor",
+   "name": "Compressor",
+   "cat": "bags",
+   "slot": "bag",
+   "stats": [
+    "Holds 50,000 pollen",
+    "+55% convert rate",
+    "160,000 honey (Pro Shop)"
+   ]
+  },
+  {
+   "id": "elite-barrel",
+   "name": "Elite Barrel",
+   "cat": "bags",
+   "slot": "bag",
+   "stats": [
+    "Holds 125,000 pollen",
+    "+70% convert rate",
+    "650,000 honey (Pro Shop)"
+   ]
+  },
+  {
+   "id": "port-o-hive",
+   "name": "Port-O-Hive",
+   "cat": "bags",
+   "slot": "bag",
+   "stats": [
+    "Holds 250,000 pollen",
+    "+100% convert rate",
+    "+5% instant conversion",
+    "1,250,000 honey (Pro Shop)"
+   ]
+  },
+  {
+   "id": "red-port-o-hive",
+   "name": "Red Port-O-Hive",
+   "cat": "bags",
+   "slot": "bag",
+   "stats": [
+    "+150% convert rate",
+    "+10% instant red conversion"
+   ]
+  },
+  {
+   "id": "blue-port-o-hive",
+   "name": "Blue Port-O-Hive",
+   "cat": "bags",
+   "slot": "bag",
+   "stats": [
+    "Holds 400,000 pollen",
+    "+150% convert rate",
+    "+10% instant blue conversion",
+    "+10% blue pollen",
+    "+1 blue bee attack"
+   ]
+  },
+  {
+   "id": "porcelain-port-o-hive",
+   "name": "Porcelain Port-O-Hive",
+   "cat": "bags",
+   "slot": "bag",
+   "stats": [
+    "+250% convert rate",
+    "+10% instant conversion",
+    "250,000,000 honey (Mountain Top Shop)"
+   ]
+  },
+  {
+   "id": "coconut-canister",
+   "name": "Coconut Canister",
+   "cat": "bags",
+   "slot": "bag",
+   "stats": [
+    "+400% convert rate",
+    "+10% instant conversion",
+    "Coconut shield passive"
+   ]
+  },
+  {
+   "id": "brave-guard",
+   "name": "Brave Guard",
+   "cat": "guards",
+   "slot": "guard"
+  },
+  {
+   "id": "hasty-guard",
+   "name": "Hasty Guard",
+   "cat": "guards",
+   "slot": "guard"
+  },
+  {
+   "id": "bomber-guard",
+   "name": "Bomber Guard",
+   "cat": "guards",
+   "slot": "guard"
+  },
+  {
+   "id": "looker-guard",
+   "name": "Looker Guard",
+   "cat": "guards",
+   "slot": "guard"
+  },
+  {
+   "id": "blue-guard",
+   "name": "Blue Guard",
+   "cat": "guards",
+   "slot": "guard",
+   "stats": [
+    "Right shoulder"
+   ],
+   "shoulder": "right"
+  },
+  {
+   "id": "elite-blue-guard",
+   "name": "Elite Blue Guard",
+   "cat": "guards",
+   "slot": "guard",
+   "stats": [
+    "Right shoulder",
+    "+75,000 capacity",
+    "+25% blue pollen",
+    "+7% defense",
+    "+50% critical power",
+    "+1 blue bee attack"
+   ],
+   "shoulder": "right"
+  },
+  {
+   "id": "bucko-guard",
+   "name": "Bucko Guard",
+   "cat": "guards",
+   "slot": "guard",
+   "shoulder": "right"
+  },
+  {
+   "id": "cobalt-guard",
+   "name": "Cobalt Guard",
+   "cat": "guards",
+   "slot": "guard",
+   "shoulder": "right"
+  },
+  {
+   "id": "red-guard",
+   "name": "Red Guard",
+   "cat": "guards",
+   "slot": "guard",
+   "shoulder": "left"
+  },
+  {
+   "id": "elite-red-guard",
+   "name": "Elite Red Guard",
+   "cat": "guards",
+   "slot": "guard",
+   "shoulder": "left"
+  },
+  {
+   "id": "riley-guard",
+   "name": "Riley Guard",
+   "cat": "guards",
+   "slot": "guard",
+   "shoulder": "left"
+  },
+  {
+   "id": "crimson-guard",
+   "name": "Crimson Guard",
+   "cat": "guards",
+   "slot": "guard",
+   "shoulder": "left"
+  },
+  {
+   "id": "basic-boots",
+   "name": "Basic Boots",
+   "cat": "boots",
+   "slot": "boots"
+  },
+  {
+   "id": "hiking-boots",
+   "name": "Hiking Boots",
+   "cat": "boots",
+   "slot": "boots"
+  },
+  {
+   "id": "beekeeper-s-boots",
+   "name": "Beekeeper's Boots",
+   "cat": "boots",
+   "slot": "boots"
+  },
+  {
+   "id": "coconut-clogs",
+   "name": "Coconut Clogs",
+   "cat": "boots",
+   "slot": "boots"
+  },
+  {
+   "id": "gummy-boots",
+   "name": "Gummy Boots",
+   "cat": "boots",
+   "slot": "boots"
+  },
+  {
+   "id": "belt-pocket",
+   "name": "Belt Pocket",
+   "cat": "belts",
+   "slot": "belt"
+  },
+  {
+   "id": "belt-bag",
+   "name": "Belt Bag",
+   "cat": "belts",
+   "slot": "belt"
+  },
+  {
+   "id": "mondo-belt-bag",
+   "name": "Mondo Belt Bag",
+   "cat": "belts",
+   "slot": "belt"
+  },
+  {
+   "id": "honeycomb-belt",
+   "name": "Honeycomb Belt",
+   "cat": "belts",
+   "slot": "belt"
+  },
+  {
+   "id": "petal-belt",
+   "name": "Petal Belt",
+   "cat": "belts",
+   "slot": "belt"
+  },
+  {
+   "id": "coconut-belt",
+   "name": "Coconut Belt",
+   "cat": "belts",
+   "slot": "belt"
+  },
+  {
+   "id": "basic-sprinkler",
+   "name": "Basic Sprinkler",
+   "cat": "sprinklers",
+   "slot": "sprinkler"
+  },
+  {
+   "id": "silver-soakers",
+   "name": "Silver Soakers",
+   "cat": "sprinklers",
+   "slot": "sprinkler"
+  },
+  {
+   "id": "golden-gushers",
+   "name": "Golden Gushers",
+   "cat": "sprinklers",
+   "slot": "sprinkler"
+  },
+  {
+   "id": "diamond-drenchers",
+   "name": "Diamond Drenchers",
+   "cat": "sprinklers",
+   "slot": "sprinkler"
+  },
+  {
+   "id": "the-supreme-saturator",
+   "name": "The Supreme Saturator",
+   "cat": "sprinklers",
+   "slot": "sprinkler"
+  },
+  {
+   "id": "parachute",
+   "name": "Parachute",
+   "cat": "gliders",
+   "slot": "glider"
+  },
+  {
+   "id": "glider",
+   "name": "Glider",
+   "cat": "gliders",
+   "slot": "glider"
+  },
+  {
+   "id": "king-beetle-amulet",
+   "name": "King Beetle Amulet",
+   "cat": "amulets",
+   "slot": "amulet:king-beetle-amulet",
+   "tiers": []
+  },
+  {
+   "id": "moon-amulet",
+   "name": "Moon Amulet",
+   "cat": "amulets",
+   "slot": "amulet:moon-amulet",
+   "tiers": []
+  },
+  {
+   "id": "ant-amulet",
+   "name": "Ant Amulet",
+   "cat": "amulets",
+   "slot": "amulet:ant-amulet",
+   "tiers": [
+    "Bronze",
+    "Silver",
+    "Gold",
+    "Diamond",
+    "Supreme"
+   ]
+  },
+  {
+   "id": "star-amulet",
+   "name": "Star Amulet",
+   "cat": "amulets",
+   "slot": "amulet:star-amulet",
+   "tiers": [
+    "Bronze",
+    "Silver",
+    "Gold",
+    "Diamond",
+    "Supreme"
+   ]
+  },
+  {
+   "id": "shell-amulet",
+   "name": "Shell Amulet",
+   "cat": "amulets",
+   "slot": "amulet:shell-amulet",
+   "tiers": [
+    "Bronze",
+    "Silver",
+    "Gold",
+    "Diamond",
+    "Supreme"
+   ]
+  },
+  {
+   "id": "stick-bug-amulet",
+   "name": "Stick Bug Amulet",
+   "cat": "amulets",
+   "slot": "amulet:stick-bug-amulet",
+   "tiers": [
+    "Bronze",
+    "Silver",
+    "Gold",
+    "Diamond"
+   ]
+  },
+  {
+   "id": "cog-amulet",
+   "name": "Cog Amulet",
+   "cat": "amulets",
+   "slot": "amulet:cog-amulet",
+   "tiers": [
+    "Bronze",
+    "Silver",
+    "Gold",
+    "Diamond",
+    "Supreme"
+   ]
+  },
+  {
+   "id": "thimble",
+   "name": "Thimble",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "sweatband",
+   "name": "Sweatband",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "bandage",
+   "name": "Bandage",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "thumbtack",
+   "name": "Thumbtack",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "camo-bandana",
+   "name": "Camo Bandana",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "bottle-cap",
+   "name": "Bottle Cap",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "kazoo",
+   "name": "Kazoo",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "smiley-sticker",
+   "name": "Smiley Sticker",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "whistle",
+   "name": "Whistle",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "charm-bracelet",
+   "name": "Charm Bracelet",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "paperclip",
+   "name": "Paperclip",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "beret",
+   "name": "Beret",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "bang-snap",
+   "name": "Bang Snap",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "bead-lizard",
+   "name": "Bead Lizard",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "pink-shades",
+   "name": "Pink Shades",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "lei",
+   "name": "Lei",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "demon-talisman",
+   "name": "Demon Talisman",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "camphor-lip-balm",
+   "name": "Camphor Lip Balm",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "autumn-sunhat",
+   "name": "Autumn Sunhat",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "rose-headband",
+   "name": "Rose Headband",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "pink-eraser",
+   "name": "Pink Eraser",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "candy-ring",
+   "name": "Candy Ring",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Year-round"
+  },
+  {
+   "id": "elf-cap",
+   "name": "Elf Cap",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "single-mitten",
+   "name": "Single Mitten",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "warm-scarf",
+   "name": "Warm Scarf",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "peppermint-antennas",
+   "name": "Peppermint Antennas",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "beesmas-top",
+   "name": "Beesmas Top",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "pinecone",
+   "name": "Pinecone",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "icicles",
+   "name": "Icicles",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "beesmas-tree-hat",
+   "name": "Beesmas Tree Hat",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "bubble-light",
+   "name": "Bubble Light",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "snow-tiara",
+   "name": "Snow Tiara",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "snowglobe",
+   "name": "Snowglobe",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "reindeer-antlers",
+   "name": "Reindeer Antlers",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "toy-horn",
+   "name": "Toy Horn",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "paper-angel",
+   "name": "Paper Angel",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "toy-drum",
+   "name": "Toy Drum",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "lump-of-coal",
+   "name": "Lump of Coal",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "poinsettia",
+   "name": "Poinsettia",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "electric-candle",
+   "name": "Electric Candle",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  },
+  {
+   "id": "festive-wreath",
+   "name": "Festive Wreath",
+   "cat": "beequips",
+   "slot": "bee",
+   "group": "Beesmas"
+  }
+ ]
+}

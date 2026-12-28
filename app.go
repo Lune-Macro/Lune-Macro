@@ -1,0 +1,511 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	goruntime "runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"lune/internal/backup"
+	"lune/internal/config"
+	"lune/internal/docstore"
+	"lune/internal/engine"
+	"lune/internal/ocr"
+	"lune/internal/tracker"
+	"lune/internal/webhook"
+	"lune/internal/win"
+)
+
+// App is everything the interface can call (window.go.main.App.*).
+type App struct {
+	ctx     context.Context
+	mu      sync.Mutex
+	cfg     config.Config
+	eng     *engine.Engine
+	hk      *win.Hotkeys
+	pending [][3]string
+	ready   bool
+	hkKeys  [3]string
+	closing bool // set by WinClose after the interface has saved
+}
+
+type Info struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	OCR     bool   `json:"ocr"`
+}
+
+func NewApp() *App {
+	cfg, warn := config.Load()
+	a := &App{cfg: cfg}
+	if warn != "" {
+		a.Log("error", warn)
+	}
+	a.eng = engine.New(a.config, a.Log)
+	a.eng.OnState = func(s engine.State) { a.emit("state", string(s)) }
+	a.eng.OnHoney = func(total, rate int64) { a.emit("honey", total, rate) }
+	return a
+}
+
+func (a *App) config() config.Config { a.mu.Lock(); defer a.mu.Unlock(); return a.cfg }
+
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	if err := ocr.Start(); err != nil {
+		a.Log("warn", "Windows OCR isn't available ("+err.Error()+"), so honey/quest reading is off.")
+	}
+	a.applyHotkeys(a.config())
+	w := a.config().Window
+	if w.Saved && w.X > -2000 && w.Y > -200 && w.X < 10000 && w.Y < 6000 {
+		runtime.WindowSetPosition(ctx, w.X, w.Y)
+	}
+	go a.autoBackup()
+}
+
+// saveWindow records size/position/maximized and writes the config.
+func (a *App) saveWindow() {
+	if a.ctx == nil {
+		return
+	}
+	var x, y int
+	mind := runtime.WindowIsMinimised(a.ctx)
+	if !mind {
+		x, y = runtime.WindowGetPosition(a.ctx)
+	}
+	a.mu.Lock()
+	win := &a.cfg.Window
+	win.Max = false
+	if !mind {
+		win.X, win.Y = x, y
+	}
+	win.Saved = true
+	c := a.cfg
+	a.mu.Unlock()
+	_ = config.Save(c)
+}
+
+// beforeClose (Alt+F4, taskbar close): let the interface save pending edits, then remember the window.
+func (a *App) beforeClose(ctx context.Context) bool {
+	if !a.closing {
+		a.emit("flush")
+		time.Sleep(350 * time.Millisecond)
+	}
+	a.saveWindow()
+	return false
+}
+
+func (a *App) shutdown(context.Context) {
+	a.eng.Stop()
+	a.hk.Stop()
+}
+
+// applyHotkeys (re)registers Start/Pause/Stop when they change.
+func (a *App) applyHotkeys(c config.Config) {
+	keys := [3]string{c.Hotkeys.Start, c.Hotkeys.Pause, c.Hotkeys.Stop}
+	if keys == a.hkKeys && a.hk != nil {
+		return
+	}
+	a.hk.Stop()
+	a.hk = win.StartHotkeys(map[string]func(){keys[0]: a.eng.Start, keys[1]: a.eng.Pause, keys[2]: a.eng.Stop})
+	a.hkKeys = keys
+	if len(a.hk.Failed) > 0 {
+		a.Log("warn", "Another program is already using "+strings.Join(a.hk.Failed, ", ")+", so that hotkey won't work. Pick a different key in Settings → General → Hotkeys.")
+	}
+}
+
+func (a *App) emit(name string, data ...any) {
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, name, data...)
+	}
+}
+
+// Log adds a line to the in-app log (queued until the interface is ready).
+func (a *App) Log(kind, text string) {
+	stamp := time.Now().Format("15:04:05")
+	a.mu.Lock()
+	if !a.ready {
+		a.pending = append(a.pending, [3]string{kind, stamp, text})
+		a.mu.Unlock()
+		return
+	}
+	a.mu.Unlock()
+	a.emit("log", kind, stamp, text)
+}
+
+// ---- bound to the interface ----
+
+func (a *App) UIReady() Info {
+	a.mu.Lock()
+	a.ready = true
+	p := a.pending
+	a.pending = nil
+	a.mu.Unlock()
+	for _, l := range p {
+		a.emit("log", l[0], l[1], l[2])
+	}
+	a.emit("state", string(a.eng.State()))
+	return Info{Name: AppName, Version: Version, OCR: ocr.Available()}
+}
+
+func (a *App) GetConfig() config.Config { return a.config() }
+func (a *App) GetFields() []string      { return config.Fields }
+
+func (a *App) SaveConfig(c config.Config) error {
+	c = config.Sanitize(c)
+	a.mu.Lock()
+	c.Window = a.cfg.Window // the window is tracked here, not by the interface
+	old := a.cfg.Settings
+	a.cfg = c
+	a.mu.Unlock()
+	a.applyHotkeys(c)
+	if a.ctx != nil && old.WinSize != c.Settings.WinSize {
+		w, h := config.WinSize(c)
+		runtime.WindowSetSize(a.ctx, w, h)
+	}
+	if a.ctx != nil && old.OnTop != c.Settings.OnTop {
+		runtime.WindowSetAlwaysOnTop(a.ctx, c.Settings.OnTop)
+	}
+	return config.Save(c)
+}
+
+// SetAppIcon switches the window/taskbar icon to a theme logo (frontend/logos/<id>.png).
+func (a *App) SetAppIcon(id string) error {
+	for _, r := range id {
+		if (r < 'a' || r > 'z') && r != '-' {
+			return errors.New("bad logo id")
+		}
+	}
+	png, err := assets.ReadFile("frontend/logos/" + id + ".png")
+	if err != nil {
+		return errors.New("unknown logo")
+	}
+	hwnd := win.OwnWindow()
+	return win.SetWindowIconPNG(hwnd, png)
+}
+
+// ---- Kill / Collect planners (manual data) ----
+
+func (a *App) tracker() tracker.Store {
+	return tracker.Store{Dir: filepath.Join(config.Dir(), "tracker")}
+}
+func (a *App) DataLoad(name string) (string, error) { return a.tracker().Load(name) }
+func (a *App) DataSave(name, data string) error     { return a.tracker().Save(name, data) }
+
+// GetDefaults is used by "Reset" buttons.
+func (a *App) GetDefaults() config.Config { return config.Defaults() }
+
+func (a *App) ReloadApp() { runtime.WindowReloadApp(a.ctx) }
+
+// ---- files (export / import) ----
+
+// SaveTextFile asks where to save and writes text there. Returns the path, or "" if cancelled.
+func (a *App) SaveTextFile(name, content, filterName, pattern string) (string, error) {
+	p, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{DefaultFilename: name, Filters: []runtime.FileFilter{{DisplayName: filterName, Pattern: pattern}}})
+	if err != nil || p == "" {
+		return "", err
+	}
+	return p, os.WriteFile(p, []byte(content), 0o644)
+}
+
+// OpenTextFile asks for a file and returns its text ("" if cancelled).
+func (a *App) OpenTextFile(filterName, pattern string) (string, error) {
+	p, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Filters: []runtime.FileFilter{{DisplayName: filterName, Pattern: pattern}}})
+	if err != nil || p == "" {
+		return "", err
+	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		return "", err
+	}
+	if fi.Size() > 8<<20 {
+		return "", errors.New("that file is too big")
+	}
+	b, err := os.ReadFile(p)
+	return string(b), err
+}
+
+// PickImage returns an image file as a data URL (for theme backgrounds).
+func (a *App) PickImage() (string, error) {
+	p, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Filters: []runtime.FileFilter{{DisplayName: "Images", Pattern: "*.png;*.jpg;*.jpeg;*.webp"}}})
+	if err != nil || p == "" {
+		return "", err
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return "", err
+	}
+	if len(b) > 3<<20 {
+		return "", errors.New("pick an image under 3 MB")
+	}
+	mime := map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}[strings.ToLower(filepath.Ext(p))]
+	if mime == "" {
+		return "", errors.New("use a PNG, JPG or WebP image")
+	}
+	return "data:" + mime + ";base64," + encodeB64(b), nil
+}
+
+// ---- macro profiles & custom themes ----
+
+type DocsData struct {
+	List []docstore.Meta `json:"list"`
+}
+
+func (a *App) profiles() docstore.Store {
+	return docstore.Store{Dir: filepath.Join(config.Dir(), "profiles"), Prefix: "p"}
+}
+func (a *App) themes() docstore.Store {
+	return docstore.Store{Dir: filepath.Join(config.Dir(), "themes"), Prefix: "t"}
+}
+func (a *App) store(kind string) (docstore.Store, error) {
+	switch kind {
+	case "profile":
+		return a.profiles(), nil
+	case "theme":
+		return a.themes(), nil
+	}
+	return docstore.Store{}, errors.New("unknown kind")
+}
+
+func (a *App) DocList(kind string) ([]docstore.Meta, error) {
+	s, err := a.store(kind)
+	if err != nil {
+		return nil, err
+	}
+	return s.List()
+}
+func (a *App) DocSave(kind, id, name, data string) (docstore.Doc, error) {
+	s, err := a.store(kind)
+	if err != nil {
+		return docstore.Doc{}, err
+	}
+	return s.Save(id, name, json.RawMessage(data))
+}
+func (a *App) DocLoad(kind, id string) (docstore.Doc, error) {
+	s, err := a.store(kind)
+	if err != nil {
+		return docstore.Doc{}, err
+	}
+	return s.Load(id)
+}
+func (a *App) DocUse(kind, id string) (docstore.Doc, error) {
+	s, err := a.store(kind)
+	if err != nil {
+		return docstore.Doc{}, err
+	}
+	return s.Use(id)
+}
+func (a *App) DocRename(kind, id, name string) (docstore.Doc, error) {
+	s, err := a.store(kind)
+	if err != nil {
+		return docstore.Doc{}, err
+	}
+	return s.Rename(id, name)
+}
+func (a *App) DocDuplicate(kind, id string) (docstore.Doc, error) {
+	s, err := a.store(kind)
+	if err != nil {
+		return docstore.Doc{}, err
+	}
+	return s.Duplicate(id)
+}
+func (a *App) DocDelete(kind, id string) error {
+	s, err := a.store(kind)
+	if err != nil {
+		return err
+	}
+	return s.Delete(id)
+}
+
+// ---- data & backups ----
+
+func backupsDir() string { return filepath.Join(config.Dir(), "backups") }
+
+type DataInfo struct {
+	Dir     string        `json:"dir"`
+	Backups []backup.Info `json:"backups"`
+	Version string        `json:"version"`
+	Go      string        `json:"go"`
+	OS      string        `json:"os"`
+}
+
+func (a *App) DataInfo() DataInfo {
+	return DataInfo{config.Dir(), backup.List(backupsDir()), Version, goruntime.Version(), goruntime.GOOS + "/" + goruntime.GOARCH}
+}
+
+func (a *App) flushConfig() { a.mu.Lock(); c := a.cfg; a.mu.Unlock(); _ = config.Save(c) }
+
+func (a *App) BackupCreate() (backup.Info, error) {
+	a.flushConfig()
+	p := filepath.Join(backupsDir(), backup.NewName("manual"))
+	if err := backup.Create(config.Dir(), p); err != nil {
+		return backup.Info{}, err
+	}
+	backup.Prune(backupsDir())
+	fi, _ := os.Stat(p)
+	return backup.Info{Name: filepath.Base(p), Path: p, Created: fi.ModTime(), Size: fi.Size()}, nil
+}
+
+func (a *App) autoBackup() {
+	if !a.config().Settings.AutoBackup || !backup.AutoDue(backupsDir()) {
+		return
+	}
+	if err := backup.Create(config.Dir(), filepath.Join(backupsDir(), backup.NewName("auto"))); err == nil {
+		backup.Prune(backupsDir())
+	}
+}
+
+// BackupExport saves a backup zip wherever the user picks.
+func (a *App) BackupExport() (string, error) {
+	a.flushConfig()
+	p, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{DefaultFilename: backup.NewName("export"), Filters: []runtime.FileFilter{{DisplayName: "Lune backup", Pattern: "*.zip"}}})
+	if err != nil || p == "" {
+		return "", err
+	}
+	return p, backup.Create(config.Dir(), p)
+}
+
+// BackupRestore restores a backup from the backups folder (name) or a picked file (name == "").
+// A safety backup of the current data is made first. The interface reloads afterwards.
+func (a *App) BackupRestore(name string) (string, error) {
+	var p string
+	if name == "" {
+		var err error
+		p, err = runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Filters: []runtime.FileFilter{{DisplayName: "Lune backup", Pattern: "*.zip"}}})
+		if err != nil || p == "" {
+			return "", err
+		}
+	} else {
+		if strings.ContainsAny(name, `/\`) {
+			return "", errors.New("bad backup name")
+		}
+		p = filepath.Join(backupsDir(), name)
+	}
+	a.eng.Stop()
+	a.flushConfig()
+	safety := filepath.Join(backupsDir(), backup.NewName("before-restore"))
+	_ = backup.Create(config.Dir(), safety)
+	if err := backup.Restore(p, config.Dir()); err != nil {
+		return "", err
+	}
+	cfg, warn := config.Load()
+	a.mu.Lock()
+	cfg.Window = a.cfg.Window
+	a.cfg = cfg
+	a.mu.Unlock()
+	if warn != "" {
+		a.Log("error", warn)
+	}
+	a.applyHotkeys(cfg)
+	backup.Prune(backupsDir())
+	return filepath.Base(safety), nil
+}
+
+func (a *App) OpenDataFolder() { exec.Command("explorer", config.Dir()).Start() }
+func (a *App) OpenBackupsFolder() {
+	os.MkdirAll(backupsDir(), 0o755)
+	exec.Command("explorer", backupsDir()).Start()
+}
+
+// ResetAll restores default settings (hives, gear, profiles and themes are kept). A backup is made first.
+func (a *App) ResetAll() (config.Config, error) {
+	a.flushConfig()
+	_ = backup.Create(config.Dir(), filepath.Join(backupsDir(), backup.NewName("before-reset")))
+	c := config.Defaults()
+	a.mu.Lock()
+	c.Window = a.cfg.Window
+	a.cfg = c
+	a.mu.Unlock()
+	a.applyHotkeys(c)
+	return c, config.Save(c)
+}
+
+func (a *App) Start() { a.eng.Start() }
+func (a *App) Pause() { a.eng.Pause() }
+func (a *App) Stop()  { a.eng.Stop() }
+
+func (a *App) WinMinimize() { runtime.WindowMinimise(a.ctx) }
+
+// WinClose is called by the interface after it has saved everything.
+func (a *App) WinClose() {
+	a.eng.Stop()
+	a.closing = true
+	a.saveWindow()
+	runtime.Quit(a.ctx)
+}
+
+func (a *App) ToolFindRoblox() {
+	h := win.FindRoblox()
+	if h == 0 {
+		a.Log("error", "Roblox not found. Is Bee Swarm open (not minimized)?")
+		return
+	}
+	r := win.ClientRect(h)
+	a.Log("info", "Roblox found: "+itoa(r.W)+"x"+itoa(r.H)+" at ("+itoa(r.X)+", "+itoa(r.Y)+")")
+}
+
+func (a *App) ToolReadHoney() {
+	if !a.eng.Attach() {
+		a.Log("error", "Roblox not found.")
+		return
+	}
+	if h := a.eng.ReadHoney(); h > 0 {
+		a.Log("info", "Honey reads as "+engine.Commas(h))
+	} else {
+		a.Log("warn", "Couldn't read honey (is the top bar visible?)")
+	}
+}
+
+func (a *App) ToolTestKeys() {
+	go func() {
+		if !a.eng.Attach() {
+			a.Log("error", "Roblox not found.")
+			return
+		}
+		a.Log("info", "Walking forward then back (1s each)...")
+		time.Sleep(300 * time.Millisecond)
+		win.Hold(context.Background(), time.Second, "w")
+		time.Sleep(200 * time.Millisecond)
+		win.Hold(context.Background(), time.Second, "s")
+		a.Log("info", "Key test done. Did your character move?")
+	}()
+}
+
+func (a *App) ToolScreenshot() {
+	if !a.eng.Attach() {
+		a.Log("error", "Roblox not found.")
+		return
+	}
+	home, _ := os.UserHomeDir()
+	path := filepath.Join(home, "Pictures", "lune_"+time.Now().Format("20060102_150405")+".png")
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	if err := savePNG(path, win.CaptureGame(a.eng.Rect, 0, 0, 0, 0)); err != nil {
+		a.Log("error", "Couldn't save screenshot: "+err.Error())
+		return
+	}
+	a.Log("info", "Saved screenshot to "+path)
+}
+
+func (a *App) ToolTestWebhook() {
+	url := a.config().Webhook.URL
+	if url == "" {
+		a.Log("warn", "Add a webhook URL first (Settings → Notifications).")
+		return
+	}
+	webhook.Send(url, "Lune test", "If you can see this, your webhook works.", "done", nil, "")
+	a.Log("info", "Test message sent. Check your Discord channel.")
+}
+
+func encodeB64(b []byte) string { return base64Std.EncodeToString(b) }
+
+var base64Std = base64.StdEncoding

@@ -1,0 +1,420 @@
+// Lune main page logic: navigation, config binding, macro state, log, search. Talks to Go via window.go.main.App.
+const api = () => (window.go && window.go.main && window.go.main.App) || null;
+let cfg = null, fields = [], saveTimer = null, started = false, curTab = "overview";
+const lastSub = {};
+
+const IC = {
+  grid: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  flower: '<circle cx="12" cy="12" r="2.5"/><path d="M12 9.5V4M14.5 12H20M12 14.5V20M9.5 12H4"/>',
+  sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  bookmark: '<path d="M7 4h10v16l-5-3.5L7 20z"/>',
+  sort: '<path d="M8 5v14M5 16l3 3 3-3M16 19V5M13 8l3-3 3 3"/>',
+  target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/>',
+  box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
+  wind: '<path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3"/>',
+  pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  brush: '<path d="M14 4l6 6-8 8-6-6z"/><path d="M6 12l-3 8 8-3"/>',
+  tool: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',
+};
+const svg = (k) => `<svg viewBox="0 0 24 24">${IC[k] || IC.grid}</svg>`;
+const TAB_TITLES = { overview: "Home", hive: "Hive & Gear", macro: "Macro", kill: "Kill", collect: "Collect", settings: "Settings" };
+// pages moved in v0.6.2: old "tab/sub" names (saved last page, links) map to where they live now
+const MOVED = { "gear/loadout": "hive/loadout", "gear/collection": "hive/collection", "gather/fields": "macro/gather", "gather/options": "macro/gather",
+  "quests/bears": "macro/quests", "quests/order": "macro/quests", "bugs/bugs": "kill/mobs", "collect/collect": "collect/auto", "collect/shrine": "collect/auto", "macro/bugs": "kill/mobs", "macro/collect": "collect/auto",
+  "settings/themes": "settings/appearance", "settings/hotkeys": "settings/general", "settings/about": "settings/data", "settings/macro": "settings/profiles" };
+const OLD_TABS = { gear: "hive/loadout", gather: "macro/gather", quests: "macro/quests", bugs: "kill/mobs", misc: "settings/general" };
+function resolvePage(tab, sub) {
+  const to = MOVED[tab + "/" + sub] || (!TAB_TITLES[tab] && OLD_TABS[tab]);
+  if (to) return to.split("/");
+  return TAB_TITLES[tab] ? [tab, sub] : ["overview", undefined];
+}
+const $id = (id) => document.getElementById(id);
+const escH = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const toast = (t, bad) => window.LuneUI && window.LuneUI.toast(t, bad);
+
+// ---------- log (kept in memory, capped, searchable) ----------
+const LOG = { lines: [], errors: 0 };
+const logMatch = (l) => {
+  const lv = $id("log-lvl").value, q = $id("log-q").value.trim().toLowerCase();
+  if (lv === "warn" && l.kind !== "warn" && l.kind !== "error") return false;
+  if (lv && lv !== "warn" && l.kind !== lv) return false;
+  return !q || l.text.toLowerCase().includes(q) || l.time.includes(q);
+};
+function logRow(l) {
+  const d = document.createElement("div");
+  d.className = l.kind;
+  d.innerHTML = `<span class="t">${l.time}</span>`;
+  d.appendChild(document.createTextNode(l.text));
+  return d;
+}
+function renderLog() {
+  const box = $id("log"), shown = LOG.lines.filter(logMatch);
+  box.replaceChildren(...shown.map(logRow));
+  if (!shown.length) box.innerHTML = `<div class="log-empty">${LOG.lines.length ? "No lines match." : "Nothing logged yet. Messages from Lune and the macro show up here."}</div>`;
+  $id("log-count").textContent = LOG.lines.length ? `${shown.length} of ${LOG.lines.length}` : "";
+  box.scrollTop = box.scrollHeight;
+}
+function renderErrors() {
+  const el = $id("sp-errors");
+  const last = [...LOG.lines].reverse().find((l) => l.kind === "error");
+  el.hidden = !LOG.errors;
+  if (LOG.errors) el.innerHTML = `<b>${LOG.errors} error${LOG.errors > 1 ? "s" : ""} this session.</b> Latest: ${escH(last ? last.text : "")} <a href="#" data-go="overview/log">Open log</a>`;
+}
+const app = {
+  log(kind, time, text) {
+    const l = { kind: ["info", "warn", "error", "done"].includes(kind) ? kind : "info", time, text: String(text) };
+    LOG.lines.push(l);
+    const cap = (cfg && cfg.settings.log_limit) || 1000;
+    let trimmed = false;
+    while (LOG.lines.length > cap) { LOG.lines.shift(); trimmed = true; }
+    if (l.kind === "error") { LOG.errors++; renderErrors(); }
+    const box = $id("log");
+    if (trimmed || box.querySelector(".log-empty")) return renderLog();
+    if (logMatch(l)) {
+      const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+      box.appendChild(logRow(l));
+      if (stick) box.scrollTop = box.scrollHeight;
+      $id("log-count").textContent = `${box.children.length} of ${LOG.lines.length}`;
+    }
+  },
+  state: "stopped",
+  setState(s) {
+    app.state = s;
+    timer(s);
+    const names = { stopped: "Stopped", running: "Running", paused: "Paused" };
+    const hk = cfg ? cfg.hotkeys : { start: "F1", pause: "F2", stop: "F3" };
+    $id("dot").className = "dot " + s;
+    $id("hero-dot").className = "dot " + s;
+    $id("state-text").textContent = names[s] || s;
+    $id("hero-title").textContent = names[s] || s;
+    $id("hero-sub").textContent = s === "running" ? `Running. ${hk.pause} pauses, ${hk.stop} stops.` : s === "paused" ? `Paused. Press ${hk.pause} or Resume to continue.` : `Press Start or ${hk.start} with Bee Swarm open.`;
+    const hb = $id("hero-start");
+    hb.textContent = s === "running" ? "Pause" : s === "paused" ? "Resume" : "Start";
+    hb.onclick = () => api() && (s === "stopped" ? api().Start() : api().Pause());
+    $id("hero-stop").hidden = s === "stopped";
+    $id("b-pause").disabled = s === "stopped";
+    $id("b-stop").disabled = s === "stopped";
+    $id("b-start").disabled = s === "running";
+    $id("b-start").querySelector("span").textContent = s === "paused" ? "Resume" : "Start";
+    $id("b-pause").querySelector("span").textContent = s === "paused" ? "Resume" : "Pause";
+  },
+};
+window.arc = app;
+
+let runMs = 0, runFrom = 0, tick = null;
+function fmt(ms) { const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60; return [h, m, x].map((v) => String(v).padStart(2, "0")).join(":"); }
+function short(n) {
+  const u = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]];
+  for (const [v, l] of u) if (n >= v) return (n / v).toFixed(n / v >= 100 ? 0 : 2) + l;
+  return String(n);
+}
+function setHoney(total, rate) {
+  if (total > 0) $id("m-honey").textContent = short(total);
+  $id("m-rate").textContent = rate > 0 ? short(rate) + "/hr" : "—";
+}
+function timer(s) {
+  const el = $id("timer");
+  const show = () => { el.textContent = fmt(runMs + (runFrom ? Date.now() - runFrom : 0)); $id("m-session").textContent = el.textContent; };
+  if (s === "running") { if (!runFrom) runFrom = Date.now(); clearInterval(tick); tick = setInterval(show, 1000); show(); }
+  else if (s === "paused") { if (runFrom) runMs += Date.now() - runFrom; runFrom = 0; clearInterval(tick); show(); }
+  else { runMs = 0; runFrom = 0; clearInterval(tick); show(); }
+}
+
+// ---------- interface size ----------
+// The whole UI is zoomed as one unit (text, spacing, icons, hive). Layout heights that use 100vh are divided
+// by the zoom in CSS (--ui), and pages read --ui / body classes for width-based layout.
+const UI_SIZES = [90, 100, 110, 125, 140, 150, 175];
+function uiZoom() { return parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui")) || 1; }
+window.uiZoom = uiZoom;
+function applyScale(pct) {
+  pct = Math.min(175, Math.max(90, parseInt(pct, 10) || 100)); // below 90% text gets too small to read
+  document.documentElement.style.setProperty("--ui", pct / 100);
+  const sel = $id("ui-scale");
+  if (sel) sel.value = String(pct);
+  layoutClasses();
+  window.dispatchEvent(new Event("lune-resize"));
+  return pct;
+}
+function stepScale(dir) {
+  const cur = Math.round(uiZoom() * 100);
+  const i = UI_SIZES.findIndex((v) => v >= cur);
+  const next = dir === 0 ? 100 : UI_SIZES[Math.min(UI_SIZES.length - 1, Math.max(0, (i < 0 ? UI_SIZES.length - 1 : i) + dir))];
+  if (cfg) { cfg.settings.ui_scale = applyScale(next); save(); } else applyScale(next);
+}
+// width classes in CSS px after zoom (media queries ignore CSS zoom, so this is done here)
+function layoutClasses() {
+  const w = window.innerWidth / uiZoom();
+  document.body.classList.toggle("w-narrow", w < 1080);
+  document.body.classList.toggle("w-tiny", w < 1000);
+}
+let resizeT = null;
+window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => { layoutClasses(); window.dispatchEvent(new Event("lune-resize")); }, 60); });
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (e.key === "=" || e.key === "+") { e.preventDefault(); stepScale(1); }
+  else if (e.key === "-" || e.key === "_") { e.preventDefault(); stepScale(-1); }
+  else if (e.key === "0") { e.preventDefault(); stepScale(0); }
+  else if (e.key.toLowerCase() === "k") { e.preventDefault(); openSearch(); }
+});
+window.addEventListener("wheel", (e) => { if (e.ctrlKey && !e.target.closest(".hv-comb")) e.preventDefault(); }, { passive: false }); // no accidental browser zoom
+
+// ---------- config binding ----------
+function get(o, p) { return p.split(".").reduce((x, k) => (x == null ? x : x[k]), o); }
+function set(o, p, v) { const ks = p.split("."), last = ks.pop(); ks.reduce((x, k) => x[k], o)[last] = v; }
+async function saveNow() {
+  clearTimeout(saveTimer); saveTimer = null;
+  if (!api() || !cfg) return;
+  try { await api().SaveConfig(cfg); } catch (e) { toast("Couldn't save settings: " + e, true); }
+}
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 300); summary(); pinState(); }
+function pinState() { const b = $id("w-pin"), on = !!(cfg && cfg.settings.stay_on_top); if (b) { b.classList.toggle("on", on); b.title = on ? "Always on top: on (click to turn off)" : "Always on top: off (click to turn on)"; } }
+window.LuneApp = { save, saveNow, get cfg() { return cfg; }, set cfg(v) { cfg = v; }, refreshBound, applyHotkeyLabels, showTab, log: app.log };
+
+function bind(root) {
+  root.querySelectorAll("[data-path]").forEach((el) => {
+    if (el.dataset.bound) return;
+    el.dataset.bound = 1;
+    const p = el.dataset.path;
+    el.addEventListener(el.type === "text" || el.type === "number" ? "input" : "change", () => {
+      let val = el.type === "checkbox" ? el.checked : el.value;
+      if (el.dataset.type === "int") val = parseInt(val, 10) || 0;
+      if (p.startsWith("hotkeys.")) { // keep the three hotkeys different
+        const other = Object.entries(cfg.hotkeys).find(([k, v]) => v === val && "hotkeys." + k !== p);
+        if (other) { cfg.hotkeys[other[0]] = cfg.hotkeys[p.split(".")[1]]; toast(`Swapped with ${other[0]} (${val} was in use)`); }
+      }
+      set(cfg, p, val);
+      if (p === "settings.ui_scale") applyScale(val);
+      if (p === "settings.log_limit") { while (LOG.lines.length > val) LOG.lines.shift(); renderLog(); }
+      if (p.startsWith("gather.slots")) renderSlots();
+      if (p.startsWith("hotkeys.")) { refreshBound(); applyHotkeyLabels(); }
+      save();
+    });
+  });
+  refreshBound(root);
+}
+// pushes cfg values into bound controls (after loading a profile, reset, import...)
+function refreshBound(root = document) {
+  root.querySelectorAll("[data-path]").forEach((el) => {
+    const v = get(cfg, el.dataset.path);
+    if (el.type === "checkbox") el.checked = !!v; else if (document.activeElement !== el) el.value = v ?? "";
+  });
+  if (root === document) { renderSlots(); summary(); }
+}
+function applyHotkeyLabels() {
+  document.querySelectorAll("[data-hk]").forEach((k) => (k.textContent = cfg.hotkeys[k.dataset.hk]));
+  $id("b-start").title = `Start (${cfg.hotkeys.start})`; $id("b-pause").title = `Pause / resume (${cfg.hotkeys.pause})`; $id("b-stop").title = `Stop (${cfg.hotkeys.stop})`;
+  app.setState(app.state);
+}
+
+function renderSlots() {
+  const box = $id("slots");
+  const opts = ["None", ...fields].map((f) => `<option>${f}</option>`).join("");
+  box.innerHTML = cfg.gather.slots.map((s, i) => `
+    <div class="slot ${s.field === "None" ? "off" : ""}">
+      <div class="row">${svg("flower")}<div class="grow"><b>Slot ${i + 1}</b><span>${s.field === "None" ? "Not used" : s.field + " · " + (s.mode === "ai" ? "AI token chase" : s.pattern + " pattern")}</span></div>
+        <select data-path="gather.slots.${i}.field">${opts}</select></div>
+      <div class="slot-grid">
+        <label>Mode<select data-path="gather.slots.${i}.mode"><option value="ai">AI (token chase)</option><option value="pattern">Pattern</option></select></label>
+        <label>Pattern<select data-path="gather.slots.${i}.pattern"><option>Snake</option><option>Lines</option><option>Squares</option><option>CornerXSnake</option><option>Diamonds</option></select></label>
+        <label>Size<select data-path="gather.slots.${i}.size"><option>S</option><option>M</option><option>L</option></select></label>
+        <label>Minutes<input type="number" min="1" max="120" data-path="gather.slots.${i}.minutes" data-type="int"></label>
+        <label>Bag %<input type="number" min="10" max="100" data-path="gather.slots.${i}.backpack" data-type="int"></label>
+      </div>
+    </div>`).join("");
+  bind(box);
+}
+
+function summary() {
+  if (!cfg) return;
+  const s = cfg.gather.slots.find((x) => x.field !== "None");
+  $id("st-field").textContent = s ? s.field : "None";
+  $id("st-mode").textContent = s ? (s.mode === "ai" ? "AI token chase" : s.pattern) : "—";
+  const q = Object.entries(cfg.quests).filter(([, v]) => v === true).map(([k]) => k[0].toUpperCase() + k.slice(1));
+  $id("st-quests").textContent = q.length ? q.join(", ") : "Off";
+}
+
+// ---------- navigation ----------
+function showTab(tab, sub) {
+  [tab, sub] = resolvePage(tab, sub);
+  const pages = [...document.querySelectorAll(`.page[data-tab="${tab}"]`)];
+  if (!pages.some((p) => p.dataset.sub === sub)) sub = lastSub[tab] || pages[0].dataset.sub;
+  curTab = tab;
+  lastSub[tab] = sub;
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  $id("tab-title").textContent = TAB_TITLES[tab];
+  $id("subnav").innerHTML = pages.map((p) => `<button data-sub="${p.dataset.sub}" class="${p.dataset.sub === sub ? "on" : ""}">${p.dataset.label}</button>`).join("");
+  document.querySelectorAll("#subnav button").forEach((b) => (b.onclick = () => showTab(tab, b.dataset.sub)));
+  const onBtn = $id("subnav").querySelector(".on");
+  if (onBtn) onBtn.scrollIntoView({ inline: "nearest", block: "nearest" });
+  document.querySelectorAll(".page").forEach((p) => p.classList.toggle("on", p.dataset.tab === tab && p.dataset.sub === sub));
+  $id("content").scrollTop = 0;
+  document.body.classList.toggle("tab-hive", tab === "hive");
+  if (tab === "hive") { if (window.LuneHive) window.LuneHive.open(); if (window.LuneGear) window.LuneGear.open(); }
+  if (tab === "overview" && sub === "log") renderLog();
+  window.dispatchEvent(new CustomEvent("lune-page", { detail: { tab, sub } }));
+  if (cfg && cfg.settings.last_tab !== tab + "/" + sub) { cfg.settings.last_tab = tab + "/" + sub; save(); }
+}
+// external links open in the normal browser (inside the app window they would do nothing)
+document.addEventListener("click", (e) => {
+  const l = e.target.closest('a[href^="http"]');
+  if (!l) return;
+  e.preventDefault();
+  if (window.runtime && window.runtime.BrowserOpenURL) window.runtime.BrowserOpenURL(l.href); else window.open(l.href, "_blank");
+});
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("[data-go]");
+  if (!a) return;
+  e.preventDefault();
+  const [t, s] = a.dataset.go.split("/");
+  showTab(t, s);
+});
+
+// ---------- global search (Ctrl+K) ----------
+function searchIndex() {
+  const out = [];
+  document.querySelectorAll(".page").forEach((p) => {
+    const tab = p.dataset.tab, sub = p.dataset.sub, where = TAB_TITLES[tab] + (document.querySelectorAll(`.page[data-tab="${tab}"]`).length > 1 ? " › " + p.dataset.label : "");
+    out.push({ kind: "Page", title: where, sub: "", go: () => showTab(tab, sub) });
+    p.querySelectorAll(".row").forEach((r) => {
+      const b = r.querySelector(".grow > b");
+      if (!b) return;
+      const d = r.querySelector(".grow > span");
+      out.push({ kind: "Setting", title: b.textContent, sub: where + (d ? " — " + d.textContent : ""), go: () => { showTab(tab, sub); setTimeout(() => { r.scrollIntoView({ block: "center" }); r.classList.add("flash"); setTimeout(() => r.classList.remove("flash"), 1400); }, 30); } });
+    });
+  });
+  if (window.LuneHive) for (const b of window.LuneHive.bees()) out.push({ kind: "Bee", title: b.name + " Bee", sub: "Hive & Gear › Hive", go: () => { showTab("hive", "builder"); setTimeout(() => window.LuneHive.findBee(b.name), 60); } });
+  if (window.LuneGear) for (const i of window.LuneGear.items()) out.push({ kind: "Gear", title: i.name, sub: "Hive & Gear › Collection", go: () => { showTab("hive", "collection"); setTimeout(() => window.LuneGear.show(i.id), 60); } });
+  return out;
+}
+function openSearch() {
+  if (!window.LuneUI || document.querySelector(".gs-dlg")) return;
+  if (window.LuneHive) window.LuneHive.open();
+  if (window.LuneGear) window.LuneGear.open();
+  const idx = searchIndex();
+  const m = window.LuneUI.modal(`<div class="gs"><input type="text" id="gs-q" placeholder="Search pages, settings, bees and gear…" autocomplete="off"><div class="gs-r" id="gs-r"></div></div>`, "gs-dlg");
+  let sel = 0, hits = [];
+  const draw = () => {
+    const q = m.querySelector("#gs-q").value.trim().toLowerCase();
+    const score = (it) => { const t = it.title.toLowerCase(); if (!q) return it.kind === "Page" ? 1 : 0; if (t.startsWith(q)) return 3; if (t.includes(q)) return 2; return (it.sub || "").toLowerCase().includes(q) ? 1 : 0; };
+    hits = idx.map((it) => [score(it), it]).filter(([s]) => s > 0).sort((a, b) => b[0] - a[0]).slice(0, 40).map(([, it]) => it);
+    sel = Math.min(sel, Math.max(0, hits.length - 1));
+    m.querySelector("#gs-r").innerHTML = hits.length ? hits.map((h, i) => `<button class="${i === sel ? "on" : ""}" data-i="${i}"><em>${h.kind}</em><b>${escH(h.title)}</b><span>${escH(h.sub)}</span></button>`).join("") : `<div class="hv-none">Nothing found.</div>`;
+    m.querySelectorAll("#gs-r button").forEach((b) => (b.onclick = () => pick(+b.dataset.i)));
+  };
+  const pick = (i) => { const h = hits[i]; if (!h) return; m.close(); h.go(); };
+  const q = m.querySelector("#gs-q");
+  q.oninput = () => { sel = 0; draw(); };
+  q.onkeydown = (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(hits.length - 1, sel + 1); draw(); m.querySelector("#gs-r .on")?.scrollIntoView({ block: "nearest" }); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); draw(); m.querySelector("#gs-r .on")?.scrollIntoView({ block: "nearest" }); }
+    else if (e.key === "Enter") pick(sel);
+  };
+  draw();
+  setTimeout(() => q.focus(), 30);
+}
+
+// ---------- saving everything before closing ----------
+async function flushAll() {
+  const jobs = [saveNow()];
+  if (window.LuneHive && window.LuneHive.flush) jobs.push(window.LuneHive.flush());
+  if (window.LuneGear && window.LuneGear.flush) jobs.push(window.LuneGear.flush());
+  for (const m of [window.LuneKill, window.LuneCollect]) if (m && m.flush) jobs.push(m.flush());
+  await Promise.allSettled(jobs);
+}
+window.LuneApp.flushAll = flushAll;
+
+function previewConfig() { // browser preview only (no Go backend); same shape as config.Defaults()
+  const slot = { field: "None", mode: "ai", pattern: "Snake", size: "M", minutes: 10, backpack: 95 };
+  return { version: 1, gather: { slots: [{ ...slot, field: "Pine Tree" }, { ...slot }, { ...slot }], return: "walk", sprinkler: "center" }, quests: { spirit: false, polar: false, black: false, brown: false, riley: false, bucko: false, honey: false, order: "spirit_first" }, collect: { clock: true, wealth_shrine: false, dispensers: true, ant_pass: false, boosters: false, shrine_item: "Treat", shrine_amount: 15000 }, kill: { ladybugs: false, rhinos: false, spider: false, mantis: false, scorpions: false, werewolf: false }, webhook: { url: "", every_min: 5, screenshots: true, ping_user: "", quest_pings: true }, settings: { hive_slot: 1, move_speed: 28, key_delay_ms: 20, accent: "#F7A52F", ui_scale: 100, hive_orient: "auto", last_tab: "", log_limit: 1000, auto_backup: true, profile: "", reopen_last: true, window_size: "compact", stay_on_top: false }, hotkeys: { start: "F1", pause: "F2", stop: "F3" } };
+}
+window.LuneApp.previewConfig = previewConfig;
+
+async function init() {
+  if (started) return;
+  started = true;
+  const a = api();
+  if (a) {
+    cfg = await a.GetConfig();
+    fields = await a.GetFields();
+    const info = await a.UIReady();
+    $id("ver").textContent = "v" + info.version;
+    if (info.name) { document.title = info.name; document.querySelectorAll(".appname").forEach((e) => (e.textContent = info.name)); }
+    if (!info.ocr) app.log("warn", new Date().toTimeString().slice(0, 8), "Windows OCR isn't available, so honey and quest reading are off.");
+  } else { // plain browser preview: empty defaults, nothing fake
+    cfg = previewConfig();
+    fields = ["Sunflower", "Dandelion", "Mushroom", "Blue Flower", "Clover", "Strawberry", "Spider", "Bamboo", "Pineapple", "Stump", "Cactus", "Pumpkin", "Pine Tree", "Rose", "Mountain Top", "Pepper", "Coconut"];
+  }
+  cfg.hotkeys ||= { start: "F1", pause: "F2", stop: "F3" };
+  cfg.theme = window.LuneTheme.apply(cfg.theme && cfg.theme.colors ? cfg.theme : migrateAccent(cfg));
+  cfg.settings.ui_scale = applyScale(cfg.settings.ui_scale || 100);
+  pinState();
+  cfg.settings.hive_orient ||= "auto";
+  document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+  renderSlots();
+  bind($id("content"));
+  summary();
+  applyHotkeyLabels();
+  app.setState("stopped");
+  renderLog();
+  const [lt, ls] = (cfg.settings.reopen_last && cfg.settings.last_tab ? cfg.settings.last_tab : "overview/dashboard").split("/");
+  showTab(lt, ls);
+  $id("b-start").onclick = () => api() && api().Start();
+  $id("b-pause").onclick = () => api() && api().Pause();
+  $id("b-stop").onclick = () => api() && api().Stop();
+  $id("hero-stop").onclick = () => api() && api().Stop();
+  $id("w-pin").onclick = () => { if (!cfg) return; cfg.settings.stay_on_top = !cfg.settings.stay_on_top; save(); refreshBound(); toast(cfg.settings.stay_on_top ? "Lune stays on top" : "Lune no longer stays on top"); };
+  $id("w-min").onclick = () => api() && api().WinMinimize();
+  $id("w-close").onclick = async () => { await flushAll(); if (api()) api().WinClose(); };
+  $id("gs-open").onclick = openSearch;
+  $id("log-q").oninput = renderLog;
+  $id("log-lvl").onchange = renderLog;
+  const logText = () => LOG.lines.filter(logMatch).map((l) => `${l.time} [${l.kind.toUpperCase()}] ${l.text}`).join("\r\n");
+  $id("log-copy").onclick = async () => {
+    const t = logText();
+    if (!t) return toast("Nothing to copy");
+    try { await navigator.clipboard.writeText(t); toast("Copied " + t.split("\r\n").length + " lines"); }
+    catch { if (window.runtime && window.runtime.ClipboardSetText) { await window.runtime.ClipboardSetText(t); toast("Copied"); } else toast("Couldn't copy", true); }
+  };
+  $id("log-export").onclick = async () => {
+    const t = logText();
+    if (!t) return toast("Nothing to export");
+    if (!api()) return toast("Export works in the Lune app", true);
+    try { const p = await api().SaveTextFile("lune-log-" + new Date().toISOString().slice(0, 10) + ".txt", t, "Text file", "*.txt"); if (p) toast("Saved log to " + p); }
+    catch (e) { toast("Couldn't save: " + e, true); }
+  };
+  $id("clear").onclick = async () => {
+    if (!LOG.lines.length) return;
+    const ok = await window.LuneUI.ask({ title: "Clear the log?", text: `Removes all ${LOG.lines.length} lines. Export first if you need them.`, ok: "Clear", danger: true });
+    if (ok) { LOG.lines = []; LOG.errors = 0; renderLog(); renderErrors(); }
+  };
+  const toolName = (t) => t.replace(/(^|_)([a-z])/g, (_, __, c) => c.toUpperCase()); // tool_read_honey -> ToolReadHoney
+  document.querySelectorAll("[data-tool]").forEach((b) => (b.onclick = async () => {
+    if (!api()) return toast("Tools work in the Lune app", true);
+    b.disabled = true;
+    try { await api()[toolName(b.dataset.tool)](); } finally { setTimeout(() => (b.disabled = false), 600); }
+    if (curTab !== "overview") toast("Done — see the log for the result");
+  }));
+  if (window.runtime) {
+    window.runtime.EventsOn("log", (kind, time, text) => app.log(kind, time, text));
+    window.runtime.EventsOn("state", (s) => app.setState(s));
+    window.runtime.EventsOn("honey", (total, rate) => setHoney(total, rate));
+    window.runtime.EventsOn("flush", flushAll);
+  }
+  window.__luneReady = true;
+  window.dispatchEvent(new Event("lune-ready"));
+}
+// older configs only had an accent color
+function migrateAccent(c) {
+  const t = window.LuneTheme.fromBuiltin("lune");
+  const acc = window.LuneTheme.hex(c.settings && c.settings.accent);
+  if (acc && acc !== "#f7a52f") { t.colors.accent = acc; t.colors.hl = acc; t.name = "Default Lune (custom accent)"; }
+  return t;
+}
+
+// Wails injects window.go / window.runtime before the page scripts finish; poll briefly, then fall back to preview mode
+(function waitForWails(tries) {
+  if (api() && window.runtime) return init();
+  if (tries <= 0) return init();
+  setTimeout(() => waitForWails(tries - 1), 50);
+})(40);
