@@ -19,6 +19,7 @@ import (
 	"lune/internal/ahk"
 	"lune/internal/config"
 	"lune/internal/natro"
+	"lune/internal/patterns"
 	"lune/internal/vision"
 	"lune/internal/win"
 )
@@ -832,7 +833,7 @@ func (b *bot) gather(p gatherPlan) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	pattern, err := natro.Pattern(p.pattern)
+	pattern, err := patterns.Get(p.pattern)
 	if err != nil {
 		return "", err
 	}

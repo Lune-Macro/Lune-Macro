@@ -25,6 +25,12 @@ type Slot struct {
 	Backpack int    `json:"backpack"`
 }
 
+// PatternExists says whether a gather pattern name is known. The patterns package replaces it so
+// custom patterns count too.
+var PatternExists = func(name string) bool {
+	return slices.ContainsFunc(natro.Patterns(), func(p string) bool { return strings.EqualFold(p, name) })
+}
+
 // PatternSizes are the pattern size options and their scale (Natro's).
 var PatternSizes = map[string]float64{"XS": 0.25, "S": 0.5, "M": 1, "L": 1.5, "XL": 2}
 
@@ -250,7 +256,7 @@ func Sanitize(c Config) Config {
 		if s.Field != "None" && !slices.Contains(Fields, s.Field) {
 			s.Field = "None"
 		}
-		if s.Pattern != "default" && !slices.ContainsFunc(natro.Patterns(), func(p string) bool { return strings.EqualFold(p, s.Pattern) }) {
+		if s.Pattern != "default" && !PatternExists(s.Pattern) {
 			s.Pattern = "default"
 		}
 		if _, ok := PatternSizes[s.Size]; !ok {

@@ -1,11 +1,12 @@
 // Lune main page logic: navigation, config binding, macro state, log, search. Talks to Go via window.go.main.App.
 const api = () => (window.go && window.go.main && window.go.main.App) || null;
-let cfg = null, fields = [], gatherInfo = { patterns: [], defaults: {} }, saveTimer = null, started = false, curTab = "overview";
+let cfg = null, fields = [], gatherInfo = { patterns: [], custom: [], defaults: {} }, saveTimer = null, started = false, curTab = "overview";
 const lastSub = {};
 
 const IC = {
   grid: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   flower: '<circle cx="12" cy="12" r="2.5"/><path d="M12 9.5V4M14.5 12H20M12 14.5V20M9.5 12H4"/>',
   sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
   bookmark: '<path d="M7 4h10v16l-5-3.5L7 20z"/>',
@@ -216,7 +217,10 @@ function renderSlots() {
     const d = gatherInfo.defaults[s.field] || null;
     const pat = s.pattern === "default" ? (d ? d.pattern : "Field default") : s.pattern;
     const size = s.size === "default" ? (d ? d.size : "M") : s.size;
-    const pOpts = `<option value="default">Field default${d ? " (" + escH(d.pattern) + ")" : ""}</option>` + gatherInfo.patterns.map((p) => `<option value="${escH(p)}">${escH(p)}</option>`).join("");
+    const po = (p) => `<option value="${escH(p)}">${escH(p)}</option>`;
+    const custom = gatherInfo.custom || [];
+    const pOpts = `<option value="default">Field default${d ? " (" + escH(d.pattern) + ")" : ""}</option>` +
+      (custom.length ? `<optgroup label="Built in">${gatherInfo.patterns.map(po).join("")}</optgroup><optgroup label="Your patterns">${custom.map(po).join("")}</optgroup>` : gatherInfo.patterns.map(po).join(""));
     const sOpts = `<option value="default">Field default${d ? " (" + d.size + ")" : ""}</option>` + sizes.map((z) => `<option>${z}</option>`).join("");
     return `
     <div class="slot ${s.field === "None" ? "off" : ""}">
@@ -231,6 +235,43 @@ function renderSlots() {
     </div>`;
   }).join("");
   bind(box);
+}
+
+function renderPatterns() {
+  const box = $id("pat-custom");
+  if (!box) return;
+  const list = gatherInfo.custom || [];
+  box.innerHTML = list.length ? list.map((p) => `<div class="row sub">${svg("flower")}<div class="grow"><b>${escH(p)}</b><span>Your pattern</span></div><button class="ib" data-del="${escH(p)}" title="Remove ${escH(p)}">${svg("trash")}</button></div>`).join("")
+    : `<div class="row sub"><div class="grow"><span>No patterns of your own yet. The built-in ones are always available.</span></div></div>`;
+  box.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
+    const name = b.dataset.del, a = api();
+    const used = cfg.gather.slots.filter((s) => s.pattern.toLowerCase() === name.toLowerCase()).length;
+    if (!(await window.LuneUI.ask({ title: `Remove “${name}”?`, text: used ? `${used} gather slot${used > 1 ? "s use" : " uses"} it and will go back to the field default.` : "The file is deleted from your patterns folder.", ok: "Remove", danger: true }))) return;
+    try { if (a) await a.DeletePattern(name); } catch (e) { toast(String(e), true); return; }
+    await reloadPatterns();
+    toast(`Removed ${name}`);
+  }));
+}
+
+async function reloadPatterns() {
+  const a = api();
+  if (a && a.GetGatherInfo) gatherInfo = await a.GetGatherInfo();
+  if (a) cfg = await a.GetConfig(); // a removed pattern resets slots that used it
+  renderSlots(); refreshBound($id("slots")); renderPatterns(); summary();
+}
+
+async function importPatterns() {
+  const a = api();
+  if (!a || !a.ImportPatterns) { toast("Importing works in the Lune app, not this preview", true); return; }
+  await flushAll();
+  const r = await a.ImportPatterns();
+  if (r.cancelled) return;
+  await reloadPatterns();
+  const parts = [];
+  if (r.imported.length) parts.push(`Added ${r.imported.join(", ")}`);
+  if (r.duplicates.length) parts.push(`${r.duplicates.length} already in Lune`);
+  if (r.failed.length) parts.push(`${r.failed.length} couldn't be used (see log)`);
+  toast(parts.join(" · ") || "Nothing imported", !r.imported.length && r.failed.length > 0);
 }
 
 function summary() {
@@ -363,6 +404,9 @@ async function init() {
   cfg.settings.hive_orient ||= "auto";
   document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
   renderSlots();
+  renderPatterns();
+  $id("pat-import").onclick = importPatterns;
+  $id("pat-folder").onclick = () => { const a = api(); if (a && a.OpenPatternsFolder) a.OpenPatternsFolder(); else toast("Opens in the Lune app", true); };
   bind($id("content"));
   summary();
   applyHotkeyLabels();

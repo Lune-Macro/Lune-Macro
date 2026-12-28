@@ -7,7 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"lune/internal/natro"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,7 +22,9 @@ import (
 	"lune/internal/config"
 	"lune/internal/docstore"
 	"lune/internal/engine"
+	"lune/internal/natro"
 	"lune/internal/ocr"
+	"lune/internal/patterns"
 	"lune/internal/tracker"
 	"lune/internal/webhook"
 	"lune/internal/win"
@@ -164,12 +166,20 @@ func (a *App) GetFields() []string      { return config.Fields }
 
 // GatherInfo lists the gather patterns and each field's usual setup (from Natro Macro).
 type GatherInfo struct {
-	Patterns []string                      `json:"patterns"`
+	Patterns []string                      `json:"patterns"` // built-in
+	Custom   []string                      `json:"custom"`   // the user's own, from the patterns folder
 	Defaults map[string]natro.FieldDefault `json:"defaults"`
 }
 
 func (a *App) GetGatherInfo() GatherInfo {
-	gi := GatherInfo{Patterns: natro.Patterns(), Defaults: map[string]natro.FieldDefault{}}
+	gi := GatherInfo{Patterns: []string{}, Custom: []string{}, Defaults: map[string]natro.FieldDefault{}}
+	for _, p := range patterns.List() {
+		if p.Custom {
+			gi.Custom = append(gi.Custom, p.Name)
+		} else {
+			gi.Patterns = append(gi.Patterns, p.Name)
+		}
+	}
 	for _, f := range config.Fields {
 		if d, ok := natro.Default(f); ok {
 			gi.Defaults[f] = d
@@ -515,6 +525,54 @@ func (a *App) ToolScreenshot() {
 
 // ToolCheckView runs every screen check the macro uses and logs what it finds.
 func (a *App) ToolCheckView() { a.eng.Diagnose() }
+
+// PatternImport is the outcome of importing pattern files.
+type PatternImport struct {
+	Imported   []string `json:"imported"`
+	Duplicates []string `json:"duplicates"` // "file.ahk (same as Snake)"
+	Failed     []string `json:"failed"`     // "file.ahk: reason"
+	Cancelled  bool     `json:"cancelled"`
+}
+
+// ImportPatterns asks for .ahk pattern files and adds the ones Lune doesn't already have.
+func (a *App) ImportPatterns() PatternImport {
+	files, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "Import gather patterns",
+		Filters: []runtime.FileFilter{{DisplayName: "Natro / Lune patterns (*.ahk)", Pattern: "*.ahk"}}})
+	res := PatternImport{Imported: []string{}, Duplicates: []string{}, Failed: []string{}}
+	if err != nil || len(files) == 0 {
+		res.Cancelled = true
+		return res
+	}
+	for _, f := range files {
+		base := filepath.Base(f)
+		name, err := patterns.Import(f)
+		switch {
+		case errors.Is(err, patterns.ErrDuplicate):
+			res.Duplicates = append(res.Duplicates, fmt.Sprintf("%s (same as %s)", base, name))
+		case err != nil:
+			res.Failed = append(res.Failed, base+": "+err.Error())
+			a.Log("warn", "Couldn't import "+base+". "+err.Error())
+		default:
+			res.Imported = append(res.Imported, name)
+			a.Log("done", "Imported pattern "+name)
+		}
+	}
+	return res
+}
+
+// DeletePattern removes one of the user's own patterns. Slots using it go back to the field default.
+func (a *App) DeletePattern(name string) error {
+	if err := patterns.Delete(name); err != nil {
+		return err
+	}
+	return a.SaveConfig(a.config()) // Sanitize resets slots whose pattern no longer exists
+}
+
+// OpenPatternsFolder opens the folder for custom patterns.
+func (a *App) OpenPatternsFolder() {
+	_ = os.MkdirAll(patterns.Dir(), 0o755)
+	exec.Command("explorer", patterns.Dir()).Start()
+}
 
 // OpenDebugFolder opens the folder with troubleshooting screenshots.
 func (a *App) OpenDebugFolder() {
