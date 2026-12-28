@@ -258,15 +258,46 @@
     layoutHive();
     if (old !== S.zoom) { box.scrollLeft = fx * box.scrollWidth - ax; box.scrollTop = fy * box.scrollHeight - ay; }
   }
+  // each icon's background colour: the average of its edge pixels, measured once per icon
+  const iconBg = new Map();
+  let bgRedraw = 0;
+  function bgFor(url) {
+    if (iconBg.has(url)) return iconBg.get(url);
+    iconBg.set(url, "#0c0c0d");
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const n = 24, c = document.createElement("canvas");
+        c.width = c.height = n;
+        const g = c.getContext("2d", { willReadFrequently: true });
+        g.drawImage(img, 0, 0, n, n);
+        const d = g.getImageData(0, 0, n, n).data;
+        let r = 0, gr = 0, b = 0, k = 0;
+        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+          if (x > 0 && y > 0 && x < n - 1 && y < n - 1) continue; // edge pixels only
+          const i = (y * n + x) * 4;
+          if (d[i + 3] < 128) continue;
+          r += d[i]; gr += d[i + 1]; b += d[i + 2]; k++;
+        }
+        if (k) iconBg.set(url, `rgb(${Math.round(r / k)},${Math.round(gr / k)},${Math.round(b / k)})`);
+      } catch (e) { /* keep the dark fallback */ }
+      clearTimeout(bgRedraw);
+      bgRedraw = setTimeout(() => renderHive(), 30);
+    };
+    img.src = url;
+    return iconBg.get(url);
+  }
+
   function renderHive(pop) {
     if (!S.orient) S.orient = "vertical";
     const [W0, H0] = dims(), [W, H] = S.orient === "horizontal" ? [H0, W0] : [W0, H0], rot = S.orient === "horizontal" ? 30 : 0;
     const svg = $("hv-svg");
     svg.setAttribute("viewBox", `-6 -6 ${W + 12} ${H + 12}`);
     const outer = hexPts(R * 0.95, rot), inner = hexPts(R * 0.8, rot);
-    // the whole bee icon sits inside the comb cell, a bit smaller, on a dark cell like the game's hive
-    const IC = 54, ICY = -31; // icon size and top, in cell units (R = 50)
-    let html = `<defs><clipPath id="hv-clip"><rect x="${-IC / 2}" y="${ICY}" width="${IC}" height="${IC}" rx="7"/></clipPath></defs>`;
+    // the whole bee icon sits a bit smaller inside the comb cell, and the cell is filled with the
+    // icon's own background colour so the two blend
+    const IC = 60, ICY = -34; // icon size and top, in cell units (R = 50)
+    let html = `<defs><clipPath id="hv-clip"><rect x="${-IC / 2}" y="${ICY}" width="${IC}" height="${IC}"/></clipPath></defs>`;
     S.hive.slots.forEach((s, i) => {
       if (i >= size()) return;
       const [x, y] = cellPos(i);
@@ -277,7 +308,7 @@
       html += `<polygon class="hx" points="${outer}"/>`;
       if (!s.bee) html += `<text class="num">${i + 1}</text><text class="plus">+</text>`;
       else {
-        html += ic ? `<polygon class="bg" points="${inner}"/><image href="${esc(ic)}" x="${-IC / 2}" y="${ICY}" width="${IC}" height="${IC}" clip-path="url(#hv-clip)" preserveAspectRatio="xMidYMid slice"/>`
+        html += ic ? `<polygon class="bg" points="${outer}" style="fill:${bgFor(ic)}"/><image href="${esc(ic)}" x="${-IC / 2}" y="${ICY}" width="${IC}" height="${IC}" clip-path="url(#hv-clip)" preserveAspectRatio="xMidYMid slice"/>`
           : `<polygon class="na" points="${inner}"/><text class="ini">${initials(s.bee)}</text>`;
         html += `<g class="lv"><rect x="-15" y="21" width="30" height="16" rx="8"/><text y="32.5">${s.level || 1}</text></g>`;
         if (s.mutation) html += `<circle class="mut" cx="27" cy="-24" r="6"><title>${esc(s.mutation)}</title></circle>`;

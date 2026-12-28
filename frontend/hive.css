@@ -82,7 +82,7 @@ body.tab-hive main{padding:16px;overflow:hidden}
 .cell .plus{fill:var(--accent);font:300 calc(28px * var(--fs)) var(--font);text-anchor:middle;dominant-baseline:central;opacity:0}
 .cell.empty:hover .num,.cell.over .num{opacity:0}.cell.empty:hover .plus,.cell.over .plus{opacity:1}
 .cell.full .hx{fill:var(--panel2);stroke:var(--line2)}
-.cell.full .bg{fill:#0c0c0d}
+.cell.full .bg{fill:#0c0c0d;stroke:none}
 .cell .na{fill:none;stroke:var(--line3);stroke-width:1.4;stroke-dasharray:4 4}
 .cell .ini{font:600 calc(15px * var(--fs)) var(--font);text-anchor:middle;dominant-baseline:central;fill:var(--muted)}
 .cell .lv rect{fill:var(--bg);stroke:var(--line2);stroke-width:1}
