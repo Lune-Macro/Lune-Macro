@@ -270,24 +270,55 @@
     const img = new Image();
     img.onload = () => {
       try {
+        // 1. the icon at its final size, to read its colours from
+        const ic = document.createElement("canvas");
+        ic.width = ic.height = ICPX;
+        const ig = ic.getContext("2d", { willReadFrequently: true });
+        ig.imageSmoothingQuality = "high";
+        ig.drawImage(img, 0, 0, ICPX, ICPX);
+        const src = ig.getImageData(0, 0, ICPX, ICPX).data;
+        const px = (x, y) => { const i = (y * ICPX + x) * 4; return [src[i], src[i + 1], src[i + 2]]; };
+        // 2. the background colour along each side, read a few pixels in from the edge and smoothed
+        //    with a wide median, so thin details (stripes, hair) don't leak out into the cell
+        const IN = 5, W = 22;
+        const side = (f) => Array.from({ length: ICPX }, (_, t) => f(t));
+        const raw = [side((t) => px(t, IN)), side((t) => px(ICPX - 1 - IN, t)), side((t) => px(t, ICPX - 1 - IN)), side((t) => px(IN, t))]; // top, right, bottom, left
+        const med = (arr) => arr.map((_, t) => [0, 1, 2].map((ch) => {
+          const v = [];
+          for (let k = Math.max(0, t - W); k <= Math.min(ICPX - 1, t + W); k++) v.push(arr[k][ch]);
+          v.sort((p, q) => p - q);
+          return v[v.length >> 1];
+        }));
+        const [top, right, bottom, left] = raw.map(med);
+        // 3. fill the cell: each pixel takes the smoothed colour of the nearest point on the icon's edge
         const c = document.createElement("canvas");
         c.width = c.height = PAD;
         const g = c.getContext("2d", { willReadFrequently: true });
         const o = (PAD - ICPX) / 2;
-        g.imageSmoothingQuality = "high";
-        g.drawImage(img, o, o, ICPX, ICPX);
-        const id = g.getImageData(0, 0, PAD, PAD), d = id.data;
-        const at = (x, y) => (y * PAD + x) * 4;
+        const id = g.createImageData(PAD, PAD), d = id.data;
+        const mix = (p, q, f) => [0, 1, 2].map((k) => p[k] + (q[k] - p[k]) * f);
         for (let y = 0; y < PAD; y++) {
-          const sy = Math.min(o + ICPX - 1, Math.max(o, y));
           for (let x = 0; x < PAD; x++) {
-            if (x >= o && x < o + ICPX && y >= o && y < o + ICPX) continue;
-            const sx = Math.min(o + ICPX - 1, Math.max(o, x));
-            const i = at(x, y), j = at(sx, sy);
-            d[i] = d[j]; d[i + 1] = d[j + 1]; d[i + 2] = d[j + 2]; d[i + 3] = 255;
+            const sx = Math.min(ICPX - 1, Math.max(0, x - o)), sy = Math.min(ICPX - 1, Math.max(0, y - o));
+            // distance outside each side decides which side's colour wins (blend near the corners)
+            const dx = x < o ? o - x : x >= o + ICPX ? x - o - ICPX + 1 : 0, dy = y < o ? o - y : y >= o + ICPX ? y - o - ICPX + 1 : 0;
+            const hc = x - o < ICPX / 2 ? left[sy] : right[sy], vc = y - o < ICPX / 2 ? top[sx] : bottom[sx];
+            let col;
+            if (!dx && !dy) col = hc.map((v, k) => (v + vc[k]) / 2);
+            else col = mix(hc, vc, dy / (dx + dy));
+            const i = (y * PAD + x) * 4;
+            d[i] = col[0]; d[i + 1] = col[1]; d[i + 2] = col[2]; d[i + 3] = 255;
           }
         }
         g.putImageData(id, 0, 0);
+        // 4. the icon on top, its outer few pixels faded so no square edge shows
+        const fade = ig.getImageData(0, 0, ICPX, ICPX), fd = fade.data, F = 9;
+        for (let y = 0; y < ICPX; y++) for (let x = 0; x < ICPX; x++) {
+          const e = Math.min(x, y, ICPX - 1 - x, ICPX - 1 - y);
+          if (e < F) fd[(y * ICPX + x) * 4 + 3] = Math.round(255 * Math.max(0, e - 1) / (F - 1));
+        }
+        ig.putImageData(fade, 0, 0);
+        g.drawImage(ic, o, o);
         padded.set(url, c.toDataURL("image/png"));
       } catch (e) { /* draw the plain icon instead */ }
       clearTimeout(padRedraw);
