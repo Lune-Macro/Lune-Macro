@@ -174,11 +174,12 @@ func FindShape(h *image.RGBA, s *Shape, minScore float64) (pt image.Point, score
 	return pt, score, score >= minScore
 }
 
-// Amber reports whether a pixel looks like lit honeycomb (bright orange-yellow, almost no blue).
-// The tolerance is wide on purpose: graphics quality and day/night change the exact colour.
+// Amber reports whether a pixel looks like the lit honeycomb frame of a hive: very bright
+// orange-yellow with almost no blue. The yellow walls between hives are darker (red under ~210),
+// so they don't count.
 func Amber(r, g, b uint8) bool {
 	R, G, B := int(r), int(g), int(b)
-	return R >= 170 && B <= 25 && G*100 >= R*55 && G*100 <= R*93
+	return R >= 235 && B <= 30 && G*100 >= R*66 && G*100 <= R*88
 }
 
 // AmberShare is the share of sampled pixels in region that are honeycomb-coloured (step skips pixels for speed).

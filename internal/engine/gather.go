@@ -46,7 +46,6 @@ type bot struct {
 	pack          vision.Filter
 	packPct       int
 	hiveConfirmed bool
-	slotIdx       int
 }
 
 // ---------- screen helpers ----------
@@ -430,9 +429,13 @@ func (b *bot) setHiveCamera() (bool, error) {
 			return false, err
 		}
 	}
+	// the hive straight ahead also shows at the edges of the views either side, so score each
+	// direction together with its neighbours
+	at := func(i int) float64 { return scores[(i+8)%8] }
+	smooth := func(i int) float64 { return at(i-1) + 2*at(i) + at(i+1) }
 	best := 0
-	for i, sc := range scores {
-		if sc > scores[best] {
+	for i := range scores {
+		if smooth(i) > smooth(best) {
 			best = i
 		}
 	}
@@ -452,7 +455,7 @@ func (b *bot) setHiveCamera() (bool, error) {
 	if full := vision.Diff(shots[0], shots[8], 8); full > 25 {
 		b.e.Log("warn", fmt.Sprintf("After 8 turns the view didn't come back to the start (difference %.0f). Each press may not be 45°.", full))
 	}
-	if scores[best] < 0.02 || scores[best] < 2*scores[(best+4)%8]+0.01 {
+	if scores[best] < 0.01 || smooth(best) < 2*smooth(best+4)+0.01 {
 		return fail("Couldn't tell which way the hive is.")
 	}
 	if err := b.tap(kRotRight, (best+4)%8); err != nil { // face away from the hive
@@ -987,8 +990,8 @@ func (e *Engine) gatherLoop(ctx context.Context, cfg config.Config) error {
 		if err := b.reset(true); err != nil {
 			return err
 		}
-		slot := slots[b.slotIdx%len(slots)]
-		b.slotIdx++
+		slot := slots[e.slotIdx%len(slots)]
+		e.slotIdx++ // kept on the engine so a watchdog restart moves on to the next field
 		p := planFor(slot, cfg)
 		start := time.Now()
 		reason, err := b.gather(p)

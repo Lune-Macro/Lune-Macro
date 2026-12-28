@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"regexp"
 	"runtime/debug"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"lune/internal/config"
@@ -47,6 +50,7 @@ type Engine struct {
 	Rect       win.Rect
 	startedAt  time.Time
 	honeyStart int64
+	slotIdx    int // which gather slot is next
 }
 
 func New(get func() config.Config, log func(kind, text string)) *Engine {
@@ -167,6 +171,81 @@ func (e *Engine) Attach() bool {
 	return e.Rect.Ok()
 }
 
+// stuckAfter is how long honey and pollen can stay the same before Lune resets.
+const stuckAfter = 5 * time.Minute
+
+// watchdog reads honey and pollen every 20 seconds. While gathering, pollen goes up; while making
+// honey, honey goes up; travelling takes a minute or two. If neither changes for stuckAfter (time
+// spent paused doesn't count), it flags stuck and cancels the gather loop.
+func (e *Engine) watchdog(ctx context.Context, cancel context.CancelFunc, stuck *atomic.Bool) {
+	t := time.NewTicker(20 * time.Second)
+	defer t.Stop()
+	var lastHoney, lastPollen int64 = -1, -1
+	quiet := time.Duration(0)
+	prev := time.Now()
+	unread := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		now := time.Now()
+		step := now.Sub(prev)
+		prev = now
+		if e.paused() || !win.IsWindow(e.Hwnd) {
+			continue
+		}
+		honey, pollen := e.ReadHoney(), e.ReadPollen()
+		if honey <= 0 && pollen < 0 {
+			if unread++; unread == 6 {
+				e.Log("warn", "Can't read honey or pollen, so the stuck check is off until they can be read.")
+			}
+			continue
+		}
+		unread = 0
+		changed := (honey > 0 && honey != lastHoney) || (pollen >= 0 && pollen != lastPollen)
+		if honey > 0 {
+			lastHoney = honey
+		}
+		if pollen >= 0 {
+			lastPollen = pollen
+		}
+		if changed {
+			quiet = 0
+			continue
+		}
+		if quiet += step; quiet >= stuckAfter {
+			stuck.Store(true)
+			cancel()
+			return
+		}
+	}
+}
+
+var pollenRe = regexp.MustCompile(`([0-9][0-9,.]*)\s*/\s*([0-9][0-9,.]*)`)
+
+// ReadPollen reads how much pollen is in the backpack from the top bar, or -1 if it can't.
+func (e *Engine) ReadPollen() int64 {
+	if !e.Rect.Ok() {
+		return -1
+	}
+	off := topOffset(e.Rect)
+	img := win.CaptureGame(e.Rect, e.Rect.W/2+58, max(0, off+2), 262, 34) // just the numbers, past the "Pollen" label
+	white := func(r, g, b uint8) bool { return min(r, g, b) > 200 }
+	m := pollenRe.FindStringSubmatch(strings.NewReplacer("O", "0", "o", "0", "l", "1", "I", "1", " ", "").Replace(ocr.Text(vision.Ink(img, white), 3)))
+	if m == nil {
+		return -1
+	}
+	var v int64
+	for _, c := range m[1] {
+		if c >= '0' && c <= '9' {
+			v = v*10 + int64(c-'0')
+		}
+	}
+	return v
+}
+
 // ReadHoney reads the honey counter in the top bar.
 func (e *Engine) ReadHoney() int64 {
 	if !e.Rect.Ok() {
@@ -239,7 +318,24 @@ func (e *Engine) routine(ctx context.Context, cfg config.Config) error {
 	rctx, stopReports := context.WithCancel(ctx)
 	defer stopReports()
 	go e.honeyReports(rctx, cfg)
-	return e.gatherLoop(ctx, cfg)
+	e.slotIdx = 0
+	for {
+		// a watchdog restarts the loop (which starts with a reset) if honey and pollen stop changing
+		cctx, cancel := context.WithCancel(ctx)
+		var stuck atomic.Bool
+		go e.watchdog(cctx, cancel, &stuck)
+		err := e.gatherLoop(cctx, cfg)
+		cancel()
+		if ctx.Err() != nil {
+			return ErrStopped
+		}
+		if !stuck.Load() {
+			return err
+		}
+		win.ReleaseAll()
+		e.Log("warn", fmt.Sprintf("No honey or pollen made in %d minutes, so Lune looks stuck. Resetting.", int(stuckAfter.Minutes())))
+		webhook.Send(hookTarget(cfg), "Stuck, resetting", fmt.Sprintf("No honey or pollen change for %d minutes.", int(stuckAfter.Minutes())), "warn", win.CaptureGame(e.Rect, 0, 0, 0, 0), "")
+	}
 }
 
 // honeyReports reads honey every few minutes, updates the dashboard and posts to the webhook.

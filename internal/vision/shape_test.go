@@ -46,6 +46,9 @@ func TestBannerAndAmber(t *testing.T) {
 	if HasBanner(img, img.Bounds()) || AmberShare(img, img.Bounds(), 1) != 1 {
 		t.Fatal("honeycomb colour misread")
 	}
+	if !Amber(252, 192, 0) || Amber(204, 132, 0) { // lit honeycomb counts, the darker wall beside a hive doesn't
+		t.Fatal("honeycomb vs wall")
+	}
 	if Amber(170, 140, 30) { // the yellow hive-bay walls aren't honeycomb
 		t.Fatal("wall counted as honeycomb")
 	}
