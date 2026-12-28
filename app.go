@@ -38,6 +38,7 @@ type App struct {
 	cfg     config.Config
 	eng     *engine.Engine
 	hk      *win.Hotkeys
+	hkMu    sync.Mutex // applyHotkeys runs from start-up and from every settings save
 	pending [][3]string
 	ready   bool
 	hkKeys  [3]string
@@ -117,6 +118,8 @@ func (a *App) shutdown(context.Context) {
 
 // applyHotkeys (re)registers Start/Pause/Stop when they change.
 func (a *App) applyHotkeys(c config.Config) {
+	a.hkMu.Lock()
+	defer a.hkMu.Unlock()
 	keys := [3]string{c.Hotkeys.Start, c.Hotkeys.Pause, c.Hotkeys.Stop}
 	if keys == a.hkKeys && a.hk != nil {
 		return
