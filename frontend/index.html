@@ -25,7 +25,7 @@
     </nav>
     <span class="rail-sep"></span>
     <a class="rail-foot" href="https://discord.gg/P6Z3xewhE6" target="_blank" title="Discord"><svg viewBox="0 0 24 24"><path d="M8 17c-2 0-4-1-5-2 0-4 1-8 3-10 1-.5 2-1 3-1l1 1.5h4L15 4c1 0 2 .5 3 1 2 2 3 6 3 10-1 1-3 2-5 2l-1-2"/><circle cx="9" cy="11.5" r="1.2"/><circle cx="15" cy="11.5" r="1.2"/></svg></a>
-    <span class="ver" id="ver">v0.10.3</span>
+    <span class="ver" id="ver">v0.11.0</span>
   </aside>
 
   <div class="main">
@@ -183,6 +183,7 @@
           <div class="row"><div class="grow"><b>Test movement</b><span>Walks forward, then back</span></div><button class="btn" data-tool="tool_test_keys">Run</button></div>
           <div class="row"><div class="grow"><b>Save screenshot</b><span>Saves to your Pictures folder</span></div><button class="btn" data-tool="tool_screenshot">Run</button></div>
           <div class="row"><div class="grow"><b>Check what Lune sees</b><span>Stand at your hive, then run this. Logs every check the macro uses and saves a screenshot for troubleshooting.</span></div><button class="btn" data-tool="tool_check_view">Run</button></div>
+          <div class="row"><div class="grow"><b>Check quests</b><span>Opens your quest log, reads every quest giver that's on in Macro → Quests and logs each goal and what Lune will do with it. Doesn't walk anywhere.</span></div><button class="btn" data-tool="tool_check_quests">Run</button></div>
         </div>
       </section>
       <!-- ===== Macro ===== -->
@@ -206,17 +207,20 @@
         </div>
       </section>
       <section class="page" data-tab="macro" data-sub="quests" data-label="Quests" data-ic="bookmark">
-        <div class="card note">Quests aren't in the macro yet. These choices are saved and used once quests ship.</div>
+        <div class="card note"><b>New: quests.</b> Between gather trips Lune reads your quest log, walks to givers to hand in and pick up quests, and gathers in the fields your quests need. It does the pollen and goo goals; kills, items, tokens and the rest are listed below for you. Needs Windows' built-in text reader. Try <a href="#" data-go="overview/tools">Home → Tools → Check quests</a> first.</div>
         <div class="label">Quest givers</div>
         <div class="list">
-          <div class="row"><div class="grow"><b>Spirit Bear</b><span>Pollen, goo, kills, items, Wealth Clock</span></div><label class="tg"><input type="checkbox" data-path="quests.spirit"><span></span></label></div>
-          <div class="row"><div class="grow"><b>Polar Bear</b><span>Pollen and bug kills</span></div><label class="tg"><input type="checkbox" data-path="quests.polar"><span></span></label></div>
-          <div class="row"><div class="grow"><b>Black Bear</b></div><label class="tg"><input type="checkbox" data-path="quests.black"><span></span></label></div>
-          <div class="row"><div class="grow"><b>Brown Bear</b></div><label class="tg"><input type="checkbox" data-path="quests.brown"><span></span></label></div>
+          <div class="row"><div class="grow"><b>Spirit Bear</b><span>Pollen and goo goals, by field or colour</span></div><label class="tg"><input type="checkbox" data-path="quests.spirit"><span></span></label></div>
+          <div class="row"><div class="grow"><b>Polar Bear</b><span>Pollen goals (bug kills are up to you for now)</span></div><label class="tg"><input type="checkbox" data-path="quests.polar"><span></span></label></div>
+          <div class="row"><div class="grow"><b>Black Bear</b><span>Hands in once an hour, like the game allows</span></div><label class="tg"><input type="checkbox" data-path="quests.black"><span></span></label></div>
+          <div class="row"><div class="grow"><b>Brown Bear</b><span>Goals are read from the quest text</span></div><label class="tg"><input type="checkbox" data-path="quests.brown"><span></span></label></div>
           <div class="row"><div class="grow"><b>Riley Bee</b></div><label class="tg"><input type="checkbox" data-path="quests.riley"><span></span></label></div>
           <div class="row"><div class="grow"><b>Bucko Bee</b></div><label class="tg"><input type="checkbox" data-path="quests.bucko"><span></span></label></div>
-          <div class="row"><div class="grow"><b>Honey Bee</b></div><label class="tg"><input type="checkbox" data-path="quests.honey"><span></span></label></div>
+          <div class="row"><div class="grow"><b>Honey Bee</b><span>Hands in when it's done (honey tokens are up to you)</span></div><label class="tg"><input type="checkbox" data-path="quests.honey"><span></span></label></div>
         </div>
+
+        <div class="label">Progress <span class="lbl-note" id="q-read"></span></div>
+        <div class="list" id="q-progress"><div class="row"><div class="grow"><span>Nothing read yet. Start the macro, or run Tools → Check quests while Bee Swarm is open.</span></div></div></div>
 
         <div class="label">Priority</div>
         <div class="list"><div class="row"><div class="grow"><b>Quest order</b><span>Which quest gets the field when two want one</span></div><select data-path="quests.order"><option value="spirit_first">Spirit Bear first</option><option value="polar_first">Polar Bear first</option></select></div></div>

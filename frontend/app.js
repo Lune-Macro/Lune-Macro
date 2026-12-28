@@ -322,6 +322,25 @@ async function importPatterns() {
   toast(parts.join(" · ") || "Nothing imported", !r.imported.length && r.failed.length > 0);
 }
 
+const GIVER = { spirit: "Spirit Bear", polar: "Polar Bear", black: "Black Bear", brown: "Brown Bear", riley: "Riley Bee", bucko: "Bucko Bee", honey: "Honey Bee" };
+function renderQuests(list) {
+  const box = $id("q-progress");
+  if (!box || !list) return;
+  if (!list.length) return;
+  const st = { complete: ["Done", "ok"], incomplete: ["To do", "todo"], unknown: ["?", "unk"] };
+  box.innerHTML = list.map((q) => {
+    const head = `<div class="row"><div class="grow"><b>${escH(GIVER[q.giver] || q.giver)}</b><span>${q.found ? escH(q.name || "Quest") : "No quest in your log"}</span></div></div>`;
+    const goals = (q.goals || []).map((g) => {
+      const [label, cls] = st[g.state] || st.unknown;
+      const who = g.kind === "collect" ? `Lune · ${escH(g.where)}` : "You";
+      return `<div class="row sub q-goal"><span class="q-st ${cls}">${label}</span><div class="grow"><span>${escH(g.text)}</span></div><span class="q-who">${who}</span></div>`;
+    }).join("");
+    return head + goals;
+  }).join("");
+  const t = list.map((q) => q.read).filter(Boolean).sort().pop();
+  if (t) $id("q-read").textContent = "· read " + new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
 function summary() {
   if (!cfg) return;
   const s = cfg.gather.slots.find((x) => x.field !== "None");
@@ -453,6 +472,7 @@ async function init() {
   document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
   renderSlots();
   renderPatterns();
+  if (api() && api().GetQuests) api().GetQuests().then(renderQuests).catch(() => {});
   $id("pat-import").onclick = importPatterns;
   $id("pat-folder").onclick = () => { const a = api(); if (a && a.OpenPatternsFolder) a.OpenPatternsFolder(); else toast("Opens in the Lune app", true); };
   bind($id("content"));
@@ -502,6 +522,7 @@ async function init() {
     window.runtime.EventsOn("log", (kind, time, text) => app.log(kind, time, text));
     window.runtime.EventsOn("state", (s) => app.setState(s));
     window.runtime.EventsOn("honey", (total, rate) => setHoney(total, rate));
+    window.runtime.EventsOn("quests", (list) => renderQuests(list));
     window.runtime.EventsOn("flush", flushAll);
   }
   window.__luneReady = true;

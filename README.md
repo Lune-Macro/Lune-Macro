@@ -11,7 +11,7 @@ Lune is a Go + [Wails](https://wails.io) desktop app. It only looks at the scree
 
 ## Credits and license
 
-Lune's gathering uses [Natro Macro](https://github.com/NatroTeam/NatroMacro)'s field paths, gather patterns, field defaults and screen-reading images (Copyright © Natro Team, GPL-3.0). Lune runs Natro's path and pattern files unchanged with its own interpreter. See `internal/natro/data/NOTICE.md`.
+Lune's gathering uses [Natro Macro](https://github.com/NatroTeam/NatroMacro)'s field paths, gather patterns, field defaults and screen-reading images (Copyright © Natro Team, GPL-3.0). Lune runs Natro's path and pattern files unchanged with its own interpreter. See `internal/natro/data/NOTICE.md`. Quests are ported from Natro's quest code (quest tables, quest-giver paths, hand-in dialog) and from the OCR Spirit Bear quest mode in Jaxman's Natro fork.
 
 Because of that, Lune is released under the **GNU General Public License v3.0** (see `LICENSE`). Bee Swarm Simulator's art (the bee and item icons) belongs to Onett and isn't covered by that license.
 
@@ -25,7 +25,9 @@ Because of that, Lune is released under the **GNU General Public License v3.0** 
 - **Macro:** finds Roblox, reads honey with Windows' built-in OCR, and sends Discord webhook updates with screenshots. Start, pause and stop on global hotkeys.
 - **App:** 8 themes plus custom themes, macro profiles, backups, a floating fixed-size window and interface scaling.
 
-**Being built:** AI token gathering, quests, auto-collect and mob hunting. Their settings are already in the app, and each page says it isn't active yet. Gathering doesn't yet detect haste buffs (walks are timed from your base move speed, like Natro's legacy mode), death, or the honey balloon.
+- **Quests (new, being tested):** reads your quest log with Windows OCR for Spirit, Polar, Black, Brown, Riley, Bucko and Honey Bee, hands in and picks up quests, and gathers the fields they need. Kills, items and tokens are listed for you.
+
+**Being built:** AI token gathering, quest kills and items, auto-collect and mob hunting. Their settings are already in the app, and each page says it isn't active yet. Gathering doesn't yet detect haste buffs (walks are timed from your base move speed, like Natro's legacy mode), death, or the honey balloon.
 
 ## Download
 
@@ -50,6 +52,7 @@ The app runs on Windows 10/11 (64-bit) with the Microsoft Edge WebView2 runtime.
 | `main.go`, `app.go`, `*_app.go` | Window setup and the functions the interface calls |
 | `internal/engine` | The macro: reset, travel, sprinkler, gather, convert, honey updates |
 | `internal/ahk` | Interpreter for Natro's AutoHotkey path and pattern files |
+| `internal/quests` | Quest givers, Natro's quest tables, goal reading and which field to gather |
 | `internal/natro` | Natro's paths, patterns, field defaults and screen images (GPL-3.0) |
 | `internal/vision` | Finding reference images on screen, reading the backpack bar |
 | `internal/win` | Windows APIs: window lookup, input, screenshots, hotkeys, app icon |

@@ -17,6 +17,7 @@ import (
 
 	"lune/internal/config"
 	"lune/internal/ocr"
+	"lune/internal/quests"
 	"lune/internal/vision"
 	"lune/internal/webhook"
 	"lune/internal/win"
@@ -38,6 +39,7 @@ type Engine struct {
 	Log       func(kind, text string)
 	OnState   func(State)
 	OnHoney   func(total, perHour int64)
+	OnQuests  func([]quests.Quest)
 
 	mu      sync.Mutex
 	state   State
@@ -51,12 +53,18 @@ type Engine struct {
 	startedAt  time.Time
 	honeyStart int64
 	slotIdx    int // which gather slot is next
+
+	questVisit map[quests.Giver]time.Time // last time Lune talked to each quest giver
+	questsDone int
+	questMu    sync.Mutex
+	questNow   []quests.Quest // last quest read, for the Quests page
+	idle       atomic.Bool    // waiting on purpose (nothing to do), so the stuck check doesn't count it
 }
 
 func New(get func() config.Config, log func(kind, text string)) *Engine {
 	r := make(chan struct{})
 	close(r)
-	return &Engine{GetConfig: get, Log: log, OnState: func(State) {}, OnHoney: func(int64, int64) {}, state: Stopped, resume: r}
+	return &Engine{GetConfig: get, Log: log, OnState: func(State) {}, OnHoney: func(int64, int64) {}, OnQuests: func([]quests.Quest) {}, state: Stopped, resume: r}
 }
 
 func (e *Engine) State() State { e.mu.Lock(); defer e.mu.Unlock(); return e.state }
@@ -171,6 +179,27 @@ func (e *Engine) Attach() bool {
 	return e.Rect.Ok()
 }
 
+// setQuests stores what was read from the quest log and tells the interface.
+func (e *Engine) setQuests(qs map[quests.Giver]quests.Quest) {
+	var list []quests.Quest
+	for _, g := range quests.All {
+		if q, ok := qs[g]; ok {
+			list = append(list, q)
+		}
+	}
+	e.questMu.Lock()
+	e.questNow = list
+	e.questMu.Unlock()
+	e.OnQuests(list)
+}
+
+// Quests returns the last quests Lune read.
+func (e *Engine) Quests() []quests.Quest {
+	e.questMu.Lock()
+	defer e.questMu.Unlock()
+	return append([]quests.Quest(nil), e.questNow...)
+}
+
 // stuckAfter is how long honey and pollen can stay the same before Lune resets.
 const stuckAfter = 5 * time.Minute
 
@@ -193,7 +222,8 @@ func (e *Engine) watchdog(ctx context.Context, cancel context.CancelFunc, stuck 
 		now := time.Now()
 		step := now.Sub(prev)
 		prev = now
-		if e.paused() || !win.IsWindow(e.Hwnd) {
+		if e.paused() || !win.IsWindow(e.Hwnd) || e.idle.Load() {
+			quiet = 0
 			continue
 		}
 		honey, pollen := e.ReadHoney(), e.ReadPollen()
@@ -319,6 +349,9 @@ func (e *Engine) routine(ctx context.Context, cfg config.Config) error {
 	defer stopReports()
 	go e.honeyReports(rctx, cfg)
 	e.slotIdx = 0
+	if e.questVisit == nil {
+		e.questVisit = map[quests.Giver]time.Time{}
+	}
 	for {
 		// a watchdog restarts the loop (which starts with a reset) if honey and pollen stop changing
 		cctx, cancel := context.WithCancel(ctx)

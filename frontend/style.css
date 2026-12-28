@@ -180,3 +180,11 @@ body.w-tiny #tabs{padding:0 6px}
 .rail-sep{width:28px;height:1px;background:var(--line2);margin:10px 0 0;flex:none}
 .rail{border-right:0}
 #w-pin.on{color:var(--accent)}#w-pin.on svg{fill:var(--accent-soft)}
+
+/* quest progress */
+.q-goal{gap:10px}
+.q-st{flex:none;min-width:46px;text-align:center;font:600 calc(10.5px * var(--fs)) var(--font);padding:2px 6px;border-radius:999px;background:var(--hover);color:var(--muted)}
+.q-st.ok{background:color-mix(in srgb, var(--ok, #4caf50) 20%, transparent);color:var(--ok, #6fcf72)}
+.q-st.todo{background:var(--accent-soft);color:var(--accent)}
+.q-who{flex:none;font-size:calc(11px * var(--fs));color:var(--dim)}
+.lbl-note{text-transform:none;letter-spacing:0;font-weight:400;color:var(--dim)}

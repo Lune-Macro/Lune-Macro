@@ -75,7 +75,7 @@ func Path(kind, field string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("no %s path for %s", kind, field)
 	}
-	return string(b), nil
+	return strings.TrimPrefix(string(b), "\ufeff"), nil
 }
 
 // Patterns lists the gather pattern names.

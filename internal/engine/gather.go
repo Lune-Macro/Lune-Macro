@@ -974,8 +974,8 @@ func (e *Engine) gatherLoop(ctx context.Context, cfg config.Config) error {
 			slots = append(slots, s)
 		}
 	}
-	if len(slots) == 0 {
-		return errors.New("no gather field picked. Choose one on Macro → Gather")
+	if len(slots) == 0 && len(enabledGivers(cfg)) == 0 {
+		return errors.New("no gather field picked. Choose one on Macro → Gather, or turn on a quest in Macro → Quests")
 	}
 	b := &bot{e: e, ctx: ctx, cfg: cfg}
 	if err := b.refresh(); err != nil {
@@ -990,9 +990,29 @@ func (e *Engine) gatherLoop(ctx context.Context, cfg config.Config) error {
 		if err := b.reset(true); err != nil {
 			return err
 		}
-		slot := slots[e.slotIdx%len(slots)]
-		e.slotIdx++ // kept on the engine so a watchdog restart moves on to the next field
+		var slot config.Slot
+		why := ""
+		if qs, reason, ok, err := b.questField(cfg, slots); err != nil {
+			return err
+		} else if ok {
+			slot, why = qs, reason
+		} else if len(slots) > 0 {
+			slot = slots[e.slotIdx%len(slots)]
+			e.slotIdx++ // kept on the engine so a watchdog restart moves on to the next field
+		} else {
+			e.Log("info", "No quest needs gathering right now and no gather field is set. Checking again in 5 minutes.")
+			e.idle.Store(true)
+			err := b.sleep(5 * time.Minute)
+			e.idle.Store(false)
+			if err != nil {
+				return err
+			}
+			continue
+		}
 		p := planFor(slot, cfg)
+		if why != "" {
+			e.Log("info", fmt.Sprintf("Gathering in %s for the %s", p.field, why))
+		}
 		start := time.Now()
 		reason, err := b.gather(p)
 		if err != nil {

@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"image/png"
@@ -14,6 +15,8 @@ import (
 
 	"lune/internal/config"
 	"lune/internal/natro"
+	"lune/internal/ocr"
+	"lune/internal/quests"
 	"lune/internal/vision"
 	"lune/internal/win"
 )
@@ -115,4 +118,60 @@ func montage(shots []*image.RGBA, scale int) *image.RGBA {
 		}
 	}
 	return out
+}
+
+// CheckQuests opens the quest log, reads every enabled giver's quest and logs what it found, with
+// a screenshot of the log. Nothing is walked to or clicked apart from the quest log button.
+func (e *Engine) CheckQuests() {
+	if !e.Attach() {
+		e.Log("error", "Roblox not found. Open Bee Swarm (not minimized) and try again.")
+		return
+	}
+	cfg := e.GetConfig()
+	givers := enabledGivers(cfg)
+	if len(givers) == 0 {
+		e.Log("warn", "Turn on at least one quest giver in Macro → Quests first.")
+		return
+	}
+	time.Sleep(300 * time.Millisecond)
+	b := &bot{e: e, ctx: context.Background(), cfg: cfg}
+	b.findYOffset()
+	if !b.openQuestLog() {
+		path := saveDebug("questlog-not-open", b.grab(0, 0, e.Rect.W, e.Rect.H))
+		e.Log("warn", "Couldn't open the quest log. Saved what Lune saw to "+path)
+		return
+	}
+	e.Log("info", fmt.Sprintf("Quest log open (OCR: %s)", map[bool]string{true: "on", false: "off"}[ocr.Available()]))
+	path := saveDebug("questlog", b.grab(0, 0, e.Rect.W, e.Rect.H))
+	qs := map[quests.Giver]quests.Quest{}
+	for _, g := range givers {
+		q := b.readQuest(g)
+		qs[g] = q
+		e.Log("info", q.Summary())
+		for i, gl := range q.Goals {
+			e.Log("info", fmt.Sprintf("  %d. %s → %s %s (%s)", i+1, gl.Text, gl.Kind, gl.Where, gl.State))
+		}
+		if q.Found && len(q.Goals) == 0 {
+			saveDebug("quest-"+string(g), b.grab(0, 0, e.Rect.W, e.Rect.H))
+			e.Log("warn", "  Found "+g.Name()+" but couldn't read the goals. Saved a screenshot.")
+		}
+	}
+	b.closeQuestLog()
+	e.setQuests(qs)
+	slots := []config.Slot{}
+	for _, s := range cfg.Gather.Slots {
+		if s.Field != "None" {
+			slots = append(slots, s)
+		}
+	}
+	anyField := "Sunflower"
+	if len(slots) > 0 {
+		anyField = slots[0].Field
+	}
+	if g, f, goal := quests.Pick(qs, quests.Order(cfg.Quests.Order == "polar_first"), cfg.Gather.HiveBees, anyField); f != "" {
+		e.Log("done", fmt.Sprintf("Next quest field: %s, for %s (%s)", f, g.Name(), goal.Text))
+	} else {
+		e.Log("info", "No quest needs gathering right now.")
+	}
+	e.Log("info", "Saved the quest log to "+path)
 }

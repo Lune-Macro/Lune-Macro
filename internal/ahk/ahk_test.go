@@ -92,8 +92,9 @@ func TestNatroFiles(t *testing.T) {
 	pats, _ := filepath.Glob(root + "/patterns/*.ahk")
 	gtf, _ := filepath.Glob(root + "/paths/gtf-*.ahk")
 	wf, _ := filepath.Glob(root + "/paths/wf-*.ahk")
-	paths := append(gtf, wf...) // field paths; collect/quest paths come with later features
-	if len(pats) < 10 || len(paths) != 34 {
+	gtq, _ := filepath.Glob(root + "/paths/gtq-*.ahk")
+	paths := append(append(gtf, wf...), gtq...) // field and quest-giver paths; collect paths come with later features
+	if len(pats) < 10 || len(paths) != 34+7 {
 		t.Fatalf("missing Natro files: %d patterns, %d paths", len(pats), len(paths))
 	}
 	for _, p := range pats {

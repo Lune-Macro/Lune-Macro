@@ -25,6 +25,7 @@ import (
 	"lune/internal/natro"
 	"lune/internal/ocr"
 	"lune/internal/patterns"
+	"lune/internal/quests"
 	"lune/internal/tracker"
 	"lune/internal/webhook"
 	"lune/internal/win"
@@ -58,6 +59,7 @@ func NewApp() *App {
 	a.eng = engine.New(a.config, a.Log)
 	a.eng.OnState = func(s engine.State) { a.emit("state", string(s)) }
 	a.eng.OnHoney = func(total, rate int64) { a.emit("honey", total, rate) }
+	a.eng.OnQuests = func(q []quests.Quest) { a.emit("quests", q) }
 	return a
 }
 
@@ -621,6 +623,24 @@ func (a *App) DeletePattern(name string) error {
 func (a *App) OpenPatternsFolder() {
 	_ = os.MkdirAll(patterns.Dir(), 0o755)
 	exec.Command("explorer", patterns.Dir()).Start()
+}
+
+// GetQuests returns the quests Lune last read from the quest log.
+func (a *App) GetQuests() []quests.Quest {
+	q := a.eng.Quests()
+	if q == nil {
+		q = []quests.Quest{}
+	}
+	return q
+}
+
+// ToolCheckQuests reads the quest log once and logs every goal (Tools → Check quests).
+func (a *App) ToolCheckQuests() {
+	if a.eng.State() != engine.Stopped {
+		a.Log("warn", "Stop the macro first.")
+		return
+	}
+	go a.eng.CheckQuests()
 }
 
 // OpenDebugFolder opens the folder with troubleshooting screenshots.
