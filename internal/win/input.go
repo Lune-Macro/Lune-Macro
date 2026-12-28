@@ -4,6 +4,7 @@ package win
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,7 +30,7 @@ var sc = map[string]uint16{
 	"t": 0x14, "y": 0x15, "u": 0x16, "i": 0x17, "o": 0x18, "p": 0x19, "enter": 0x1C, "ctrl": 0x1D,
 	"a": 0x1E, "s": 0x1F, "d": 0x20, "f": 0x21, "g": 0x22, "h": 0x23, "j": 0x24, "k": 0x25, "l": 0x26,
 	"shift": 0x2A, "z": 0x2C, "x": 0x2D, "c": 0x2E, "v": 0x2F, "b": 0x30, "n": 0x31, "m": 0x32,
-	",": 0x33, ".": 0x34, "/": 0x35, "space": 0x39, "pageup": 0x149, "pagedown": 0x151,
+	",": 0x33, ".": 0x34, "/": 0x35, "space": 0x39, "pageup": 0x149, "pagedown": 0x151, "pgup": 0x149, "pgdn": 0x151, "lshift": 0x2A, "}": 0x1B, "{": 0x1A,
 }
 
 // INPUT is 40 bytes on 64-bit Windows: type(4) + pad(4) + 32-byte union.
@@ -61,8 +62,22 @@ var (
 	held   = map[string]bool{}
 )
 
+// ScanCode resolves a key name ("w", "space", "pgup") or a raw scancode name ("sc011", "sc149").
+func ScanCode(key string) (uint16, bool) {
+	k := strings.ToLower(key)
+	if code, ok := sc[k]; ok {
+		return code, true
+	}
+	if len(k) > 2 && strings.HasPrefix(k, "sc") {
+		if v, err := strconv.ParseUint(k[2:], 16, 16); err == nil && v > 0 && v < 0x200 {
+			return uint16(v), true
+		}
+	}
+	return 0, false
+}
+
 func sendKey(key string, up bool) {
-	code, ok := sc[strings.ToLower(key)]
+	code, ok := ScanCode(key)
 	if !ok {
 		return
 	}

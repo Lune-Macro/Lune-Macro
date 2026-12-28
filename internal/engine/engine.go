@@ -34,11 +34,12 @@ type Engine struct {
 	OnState   func(State)
 	OnHoney   func(total, perHour int64)
 
-	mu     sync.Mutex
-	state  State
-	cancel context.CancelFunc
-	ctx    context.Context
-	resume chan struct{} // closed while running, open (blocking) while paused
+	mu      sync.Mutex
+	state   State
+	cancel  context.CancelFunc
+	ctx     context.Context
+	resume  chan struct{} // closed while running, open (blocking) while paused
+	resumes int           // counts resumes, so loops can re-press the mouse after a pause
 
 	Hwnd       uintptr
 	Rect       win.Rect
@@ -53,6 +54,10 @@ func New(get func() config.Config, log func(kind, text string)) *Engine {
 }
 
 func (e *Engine) State() State { e.mu.Lock(); defer e.mu.Unlock(); return e.state }
+
+func (e *Engine) paused() bool { return e.State() == Paused }
+
+func (e *Engine) resumeCount() int { e.mu.Lock(); defer e.mu.Unlock(); return e.resumes }
 
 // setState is called with e.mu held; OnState only emits an event, so calling it here keeps events in order.
 func (e *Engine) setState(s State) {
@@ -94,6 +99,7 @@ func (e *Engine) Pause() {
 		e.Log("info", "Paused")
 	case Paused:
 		close(e.resume)
+		e.resumes++
 		e.setState(Running)
 		e.Log("info", "Resumed")
 	}
@@ -201,42 +207,46 @@ func (e *Engine) run(ctx context.Context) {
 	}
 }
 
-// routine v0.1: keeps an eye on Roblox and reports honey. Gathering comes next.
+// routine runs the gather loop, with honey reports to Discord on a timer alongside it.
 func (e *Engine) routine(ctx context.Context, cfg config.Config) error {
+	rctx, stopReports := context.WithCancel(ctx)
+	defer stopReports()
+	go e.honeyReports(rctx, cfg)
+	return e.gatherLoop(ctx, cfg)
+}
+
+// honeyReports reads honey every few minutes, updates the dashboard and posts to the webhook.
+func (e *Engine) honeyReports(ctx context.Context, cfg config.Config) {
 	every := time.Duration(max(1, cfg.Webhook.EveryMin)) * time.Minute
-	var last time.Time
+	t := time.NewTicker(every)
+	defer t.Stop()
 	for {
-		if err := e.Check(ctx); err != nil {
-			return err
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
 		}
-		if !win.IsWindow(e.Hwnd) {
-			return errors.New("Roblox closed. Stopping.")
+		if e.paused() || !win.IsWindow(e.Hwnd) {
+			continue
 		}
-		if time.Since(last) >= every {
-			last = time.Now()
-			e.Rect = win.ClientRect(e.Hwnd)
-			honey := e.ReadHoney()
-			msg := "Honey: couldn't read"
-			if honey > 0 {
-				msg = "Honey: " + Commas(honey)
-				var rate int64
-				if hrs := time.Since(e.startedAt).Hours(); e.honeyStart > 0 && hrs > 0.01 {
-					rate = int64(float64(honey-e.honeyStart) / hrs)
-				}
-				e.OnHoney(honey, rate)
-				if gained := honey - e.honeyStart; e.honeyStart > 0 && gained > 0 {
-					msg += fmt.Sprintf(" (+%s in %.0f min)", Commas(gained), time.Since(e.startedAt).Minutes())
-				}
+		honey := e.ReadHoney()
+		msg := "Honey: couldn't read"
+		if honey > 0 {
+			msg = "Honey: " + Commas(honey)
+			var rate int64
+			if hrs := time.Since(e.startedAt).Hours(); e.honeyStart > 0 && hrs > 0.01 {
+				rate = int64(float64(honey-e.honeyStart) / hrs)
 			}
-			e.Log("info", msg)
-			if cfg.Webhook.Screenshots {
-				webhook.Send(cfg.Webhook.URL, "Lune update", msg, "info", win.CaptureGame(e.Rect, 0, 0, 0, 0), cfg.Webhook.PingUser)
-			} else {
-				webhook.Send(cfg.Webhook.URL, "Lune update", msg, "info", nil, "")
+			e.OnHoney(honey, rate)
+			if gained := honey - e.honeyStart; e.honeyStart > 0 && gained > 0 {
+				msg += fmt.Sprintf(" (+%s in %.0f min)", Commas(gained), time.Since(e.startedAt).Minutes())
 			}
 		}
-		if err := e.Sleep(ctx, time.Second); err != nil {
-			return err
+		e.Log("info", msg)
+		if cfg.Webhook.Screenshots {
+			webhook.Send(cfg.Webhook.URL, "Lune update", msg, "info", win.CaptureGame(e.Rect, 0, 0, 0, 0), cfg.Webhook.PingUser)
+		} else {
+			webhook.Send(cfg.Webhook.URL, "Lune update", msg, "info", nil, "")
 		}
 	}
 }

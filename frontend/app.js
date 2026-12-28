@@ -1,6 +1,6 @@
 // Lune main page logic: navigation, config binding, macro state, log, search. Talks to Go via window.go.main.App.
 const api = () => (window.go && window.go.main && window.go.main.App) || null;
-let cfg = null, fields = [], saveTimer = null, started = false, curTab = "overview";
+let cfg = null, fields = [], gatherInfo = { patterns: [], defaults: {} }, saveTimer = null, started = false, curTab = "overview";
 const lastSub = {};
 
 const IC = {
@@ -179,6 +179,7 @@ function bind(root) {
     el.addEventListener(el.type === "text" || el.type === "number" ? "input" : "change", () => {
       let val = el.type === "checkbox" ? el.checked : el.value;
       if (el.dataset.type === "int") val = parseInt(val, 10) || 0;
+      if (el.dataset.type === "num") val = parseFloat(val) || 0;
       if (p.startsWith("hotkeys.")) { // keep the three hotkeys different
         const other = Object.entries(cfg.hotkeys).find(([k, v]) => v === val && "hotkeys." + k !== p);
         if (other) { cfg.hotkeys[other[0]] = cfg.hotkeys[p.split(".")[1]]; toast(`Swapped with ${other[0]} (${val} was in use)`); }
@@ -210,18 +211,25 @@ function applyHotkeyLabels() {
 function renderSlots() {
   const box = $id("slots");
   const opts = ["None", ...fields].map((f) => `<option>${f}</option>`).join("");
-  box.innerHTML = cfg.gather.slots.map((s, i) => `
+  const sizes = ["XS", "S", "M", "L", "XL"];
+  box.innerHTML = cfg.gather.slots.map((s, i) => {
+    const d = gatherInfo.defaults[s.field] || null;
+    const pat = s.pattern === "default" ? (d ? d.pattern : "Field default") : s.pattern;
+    const size = s.size === "default" ? (d ? d.size : "M") : s.size;
+    const pOpts = `<option value="default">Field default${d ? " (" + escH(d.pattern) + ")" : ""}</option>` + gatherInfo.patterns.map((p) => `<option value="${escH(p)}">${escH(p)}</option>`).join("");
+    const sOpts = `<option value="default">Field default${d ? " (" + d.size + ")" : ""}</option>` + sizes.map((z) => `<option>${z}</option>`).join("");
+    return `
     <div class="slot ${s.field === "None" ? "off" : ""}">
-      <div class="row">${svg("flower")}<div class="grow"><b>Slot ${i + 1}</b><span>${s.field === "None" ? "Not used" : s.field + " · " + (s.mode === "ai" ? "AI token chase" : s.pattern + " pattern")}</span></div>
+      <div class="row">${svg("flower")}<div class="grow"><b>Slot ${i + 1}</b><span>${s.field === "None" ? "Not used" : `${escH(s.field)} · ${escH(pat)} ${size} · ${s.minutes} min or ${s.backpack}% bag`}</span></div>
         <select data-path="gather.slots.${i}.field">${opts}</select></div>
       <div class="slot-grid">
-        <label>Mode<select data-path="gather.slots.${i}.mode"><option value="ai">AI (token chase)</option><option value="pattern">Pattern</option></select></label>
-        <label>Pattern<select data-path="gather.slots.${i}.pattern"><option>Snake</option><option>Lines</option><option>Squares</option><option>CornerXSnake</option><option>Diamonds</option></select></label>
-        <label>Size<select data-path="gather.slots.${i}.size"><option>S</option><option>M</option><option>L</option></select></label>
-        <label>Minutes<input type="number" min="1" max="120" data-path="gather.slots.${i}.minutes" data-type="int"></label>
-        <label>Bag %<input type="number" min="10" max="100" data-path="gather.slots.${i}.backpack" data-type="int"></label>
+        <label>Pattern<select data-path="gather.slots.${i}.pattern">${pOpts}</select></label>
+        <label>Size<select data-path="gather.slots.${i}.size">${sOpts}</select></label>
+        <label>Minutes<input type="number" min="1" max="240" data-path="gather.slots.${i}.minutes" data-type="int"></label>
+        <label>Bag %<input type="number" min="5" max="100" data-path="gather.slots.${i}.backpack" data-type="int"></label>
       </div>
-    </div>`).join("");
+    </div>`;
+  }).join("");
   bind(box);
 }
 
@@ -229,7 +237,8 @@ function summary() {
   if (!cfg) return;
   const s = cfg.gather.slots.find((x) => x.field !== "None");
   $id("st-field").textContent = s ? s.field : "None";
-  $id("st-mode").textContent = s ? (s.mode === "ai" ? "AI token chase" : s.pattern) : "—";
+  const d = s && gatherInfo.defaults[s.field];
+  $id("st-mode").textContent = s ? (s.pattern === "default" ? (d ? d.pattern : "Field default") : s.pattern) + " pattern" : "—";
   const q = Object.entries(cfg.quests).filter(([, v]) => v === true).map(([k]) => k[0].toUpperCase() + k.slice(1));
   $id("st-quests").textContent = q.length ? q.join(", ") : "Off";
 }
@@ -325,8 +334,8 @@ async function flushAll() {
 window.LuneApp.flushAll = flushAll;
 
 function previewConfig() { // browser preview only (no Go backend); same shape as config.Defaults()
-  const slot = { field: "None", mode: "ai", pattern: "Snake", size: "M", minutes: 10, backpack: 95 };
-  return { version: 1, gather: { slots: [{ ...slot, field: "Pine Tree" }, { ...slot }, { ...slot }], return: "walk", sprinkler: "center" }, quests: { spirit: false, polar: false, black: false, brown: false, riley: false, bucko: false, honey: false, order: "spirit_first" }, collect: { clock: true, wealth_shrine: false, dispensers: true, ant_pass: false, boosters: false, shrine_item: "Treat", shrine_amount: 15000 }, kill: { ladybugs: false, rhinos: false, spider: false, mantis: false, scorpions: false, werewolf: false }, webhook: { url: "", every_min: 5, screenshots: true, ping_user: "", quest_pings: true }, settings: { hive_slot: 1, move_speed: 28, key_delay_ms: 20, accent: "#F7A52F", ui_scale: 100, hive_orient: "auto", last_tab: "", log_limit: 1000, auto_backup: true, profile: "", reopen_last: true, window_size: "compact", stay_on_top: false }, hotkeys: { start: "F1", pause: "F2", stop: "F3" } };
+  const slot = { field: "None", mode: "pattern", pattern: "default", size: "default", minutes: 10, backpack: 95 };
+  return { version: 1, gather: { slots: [{ ...slot, field: "Pine Tree" }, { ...slot }, { ...slot }], return: "walk", sprinkler: "default", sprinkler_type: "basic", travel: "walk", hive_bees: 50 }, quests: { spirit: false, polar: false, black: false, brown: false, riley: false, bucko: false, honey: false, order: "spirit_first" }, collect: { clock: true, wealth_shrine: false, dispensers: true, ant_pass: false, boosters: false, shrine_item: "Treat", shrine_amount: 15000 }, kill: { ladybugs: false, rhinos: false, spider: false, mantis: false, scorpions: false, werewolf: false }, webhook: { url: "", every_min: 5, screenshots: true, ping_user: "", quest_pings: true }, settings: { hive_slot: 1, move_speed: 28, key_delay_ms: 20, accent: "#F7A52F", ui_scale: 100, hive_orient: "auto", last_tab: "", log_limit: 1000, auto_backup: true, profile: "", reopen_last: true, window_size: "compact", stay_on_top: false }, hotkeys: { start: "F1", pause: "F2", stop: "F3" } };
 }
 window.LuneApp.previewConfig = previewConfig;
 
@@ -337,6 +346,7 @@ async function init() {
   if (a) {
     cfg = await a.GetConfig();
     fields = await a.GetFields();
+    if (a.GetGatherInfo) gatherInfo = await a.GetGatherInfo();
     const info = await a.UIReady();
     $id("ver").textContent = "v" + info.version;
     if (info.name) { document.title = info.name; document.querySelectorAll(".appname").forEach((e) => (e.textContent = info.name)); }
@@ -344,6 +354,7 @@ async function init() {
   } else { // plain browser preview: empty defaults, nothing fake
     cfg = previewConfig();
     fields = ["Sunflower", "Dandelion", "Mushroom", "Blue Flower", "Clover", "Strawberry", "Spider", "Bamboo", "Pineapple", "Stump", "Cactus", "Pumpkin", "Pine Tree", "Rose", "Mountain Top", "Pepper", "Coconut"];
+    gatherInfo = { patterns: ["Auryn", "CornerXSnake", "Diamonds", "Fork", "Lines", "Slimline", "Snake", "Squares", "Stationary", "SuperCat", "XSnake", "e_lol"], defaults: {} };
   }
   cfg.hotkeys ||= { start: "F1", pause: "F2", stop: "F3" };
   cfg.theme = window.LuneTheme.apply(cfg.theme && cfg.theme.colors ? cfg.theme : migrateAccent(cfg));

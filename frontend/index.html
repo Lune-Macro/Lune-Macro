@@ -25,7 +25,7 @@
     </nav>
     <span class="rail-sep"></span>
     <a class="rail-foot" href="https://discord.gg/P6Z3xewhE6" target="_blank" title="Discord"><svg viewBox="0 0 24 24"><path d="M8 17c-2 0-4-1-5-2 0-4 1-8 3-10 1-.5 2-1 3-1l1 1.5h4L15 4c1 0 2 .5 3 1 2 2 3 6 3 10-1 1-3 2-5 2l-1-2"/><circle cx="9" cy="11.5" r="1.2"/><circle cx="15" cy="11.5" r="1.2"/></svg></a>
-    <span class="ver" id="ver">v0.8.5</span>
+    <span class="ver" id="ver">v0.9.0</span>
   </aside>
 
   <div class="main">
@@ -58,7 +58,7 @@
           <div class="stat"><span>Quests</span><b id="st-quests">—</b></div>
         </div>
         <div class="label">About this build</div>
-        <div class="card note"><b>Foundation build.</b> <span class="appname">Lune</span> finds Roblox, reads honey, sends Discord updates and tests input. Gathering and AI token chasing arrive in the next updates. Check your setup under <a href="#" data-go="overview/tools">Tools</a>.</div>
+        <div class="card note"><b>Gathering is here.</b> <span class="appname">Lune</span> resets to your hive, gathers in your fields with Natro Macro's paths and patterns, and makes honey, sending Discord updates as it goes. Quests and AI token chasing come next. New to it? Check your setup under <a href="#" data-go="overview/tools">Tools</a> and the <a href="#" data-go="macro/gather">Gather</a> page first.</div>
       </section>
       <section class="page" data-tab="overview" data-sub="log" data-label="Log" data-ic="list">
         <div class="log-tools">
@@ -184,14 +184,17 @@
       </section>
       <!-- ===== Macro ===== -->
       <section class="page" data-tab="macro" data-sub="gather" data-label="Gather" data-ic="flower">
-        <div class="card note">Gathering isn't in the macro yet. Your gather setup is saved now and used once it ships. Right now the macro finds Roblox, reads your honey and sends Discord updates.</div>
+        <div class="card note"><b>New: gathering.</b> Lune resets to your hive, travels to each field with Natro Macro's paths, places your sprinkler, gathers until the time or backpack limit, then goes back and makes honey. Before the first run, set your <a href="#" data-go="settings/profiles">hive slot and exact move speed</a>.</div>
         <div class="label">Gather slots</div>
         <div class="list" id="slots"></div>
 
-        <div class="label">Behaviour</div>
+        <div class="label">Travel &amp; sprinkler</div>
         <div class="list">
-          <div class="row"><div class="grow"><b>Return to hive</b><span>How <span class="appname">Lune</span> gets back to convert</span></div><select data-path="gather.return"><option value="walk">Walk</option><option value="reset">Reset</option></select></div>
-          <div class="row"><div class="grow"><b>Sprinkler spot</b><span>Where your sprinkler goes in the field</span></div><select data-path="gather.sprinkler"><option value="center">Center</option><option value="upper left">Upper left</option><option value="upper right">Upper right</option><option value="lower left">Lower left</option><option value="lower right">Lower right</option></select></div>
+          <div class="row"><div class="grow"><b>Travel</b><span>Cannon is faster for far fields but needs the red cannon unlocked.</span></div><select data-path="gather.travel"><option value="walk">Walk</option><option value="cannon">Cannon</option></select></div>
+          <div class="row"><div class="grow"><b>Return to hive</b><span>How Lune gets back to make honey. If walking back keeps missing your hive, use Reset.</span></div><select data-path="gather.return"><option value="walk">Walk</option><option value="reset">Reset</option></select></div>
+          <div class="row"><div class="grow"><b>Sprinkler</b><span>Which sprinkler you own. Put it in hotbar slot 1.</span></div><select data-path="gather.sprinkler_type"><option value="none">None</option><option value="basic">Basic</option><option value="silver">Silver</option><option value="golden">Golden</option><option value="diamond">Diamond</option><option value="supreme">Supreme Saturator</option></select></div>
+          <div class="row"><div class="grow"><b>Sprinkler spot</b><span>Field default uses each field's usual spot.</span></div><select data-path="gather.sprinkler"><option value="default">Field default</option><option value="center">Center</option><option value="upper">Top</option><option value="lower">Bottom</option><option value="left">Left</option><option value="right">Right</option><option value="upper left">Top left</option><option value="upper right">Top right</option><option value="lower left">Bottom left</option><option value="lower right">Bottom right</option></select></div>
+          <div class="row"><div class="grow"><b>Bees in your hive</b><span>With fewer than 25, Lune walks instead of using the glider on the way back.</span></div><input type="number" min="1" max="50" data-path="gather.hive_bees" data-type="int"></div>
         </div>
       </section>
       <section class="page" data-tab="macro" data-sub="quests" data-label="Quests" data-ic="bookmark">
@@ -389,7 +392,7 @@
         <div class="label">Game</div>
         <div class="list">
           <div class="row"><div class="grow"><b>Hive slot</b><span>Which hive you own. 1 is the one closest to the red cannon.</span></div><input type="number" min="1" max="6" data-path="settings.hive_slot" data-type="int"></div>
-          <div class="row"><div class="grow"><b>Move speed</b><span>Your character's movement speed (shown in the game's stats). Used to time walking.</span></div><input type="number" min="10" max="60" data-path="settings.move_speed" data-type="int"></div>
+          <div class="row"><div class="grow"><b>Move speed</b><span>Your exact movement speed from the game's stats, with no haste or other buffs (e.g. 33.35). Every walk is timed from this.</span></div><input type="number" min="10" max="100" step="0.01" data-path="settings.move_speed" data-type="num"></div>
           <div class="row"><div class="grow"><b>Key delay</b><span>Extra pause between key presses, in milliseconds. Raise it if Roblox misses keys.</span></div><input type="number" min="0" max="500" data-path="settings.key_delay_ms" data-type="int"></div>
         </div>
         <div class="row-actions"><button class="btn" data-reset="game">Reset game settings</button></div>
@@ -436,6 +439,7 @@
           <div class="row"><div class="grow"><b>Discord</b><span>Help, updates and setups from other players.</span></div><a class="btn" href="https://discord.gg/P6Z3xewhE6" target="_blank">Join</a></div>
           <div class="row"><div class="grow"><b>Website</b><span>lune-macro.github.io</span></div><a class="btn" href="https://lune-macro.github.io" target="_blank">Open</a></div>
           <div class="row"><div class="grow"><b>Source code</b><span>github.com/Lune-Macro/Lune-Macro</span></div><a class="btn" href="https://github.com/Lune-Macro/Lune-Macro" target="_blank">Open</a></div>
+          <div class="row"><div class="grow"><b>Credits</b><span>Field paths, gather patterns and screen images come from Natro Macro by the Natro Team. Lune is released under the GNU GPL v3.</span></div><a class="btn" href="https://github.com/NatroTeam/NatroMacro" target="_blank">Natro</a></div>
           <div class="row"><div class="grow"><b>Build</b><span><span id="ab-build" class="mono"></span></span></div></div>
         </div>
         

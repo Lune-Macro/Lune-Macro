@@ -4,8 +4,10 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"lune/internal/natro"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,19 +18,28 @@ var Fields = []string{"Sunflower", "Dandelion", "Mushroom", "Blue Flower", "Clov
 
 type Slot struct {
 	Field    string `json:"field"`
-	Mode     string `json:"mode"` // ai | pattern
-	Pattern  string `json:"pattern"`
-	Size     string `json:"size"`
+	Mode     string `json:"mode"`    // pattern (AI token gathering isn't built yet)
+	Pattern  string `json:"pattern"` // a Natro pattern name, or "default" for the field's usual one
+	Size     string `json:"size"`    // XS S M L XL, or "default"
 	Minutes  int    `json:"minutes"`
 	Backpack int    `json:"backpack"`
 }
 
+// PatternSizes are the pattern size options and their scale (Natro's).
+var PatternSizes = map[string]float64{"XS": 0.25, "S": 0.5, "M": 1, "L": 1.5, "XL": 2}
+
+// SprinklerTypes are the sprinklers Lune knows how to place.
+var SprinklerTypes = []string{"none", "basic", "silver", "golden", "diamond", "supreme"}
+
 type Config struct {
 	Version int `json:"version"`
 	Gather  struct {
-		Slots     []Slot `json:"slots"`
-		Return    string `json:"return"`
-		Sprinkler string `json:"sprinkler"`
+		Slots         []Slot `json:"slots"`
+		Return        string `json:"return"`         // walk | reset
+		Sprinkler     string `json:"sprinkler"`      // "default" (the field's usual spot) or center, upper left...
+		SprinklerType string `json:"sprinkler_type"` // see SprinklerTypes
+		Travel        string `json:"travel"`         // walk | cannon
+		HiveBees      int    `json:"hive_bees"`      // under 25 bees, paths that need a glider walk instead
 	} `json:"gather"`
 	Quests struct {
 		Spirit bool   `json:"spirit"`
@@ -65,19 +76,19 @@ type Config struct {
 		QuestPings  bool   `json:"quest_pings"`
 	} `json:"webhook"`
 	Settings struct {
-		HiveSlot   int    `json:"hive_slot"`
-		MoveSpeed  int    `json:"move_speed"`
-		KeyDelayMs int    `json:"key_delay_ms"`
-		Accent     string `json:"accent"`
-		UIScale    int    `json:"ui_scale"`    // interface size in percent (90-175)
-		HiveOrient string `json:"hive_orient"` // auto | vertical | horizontal
-		LastTab    string `json:"last_tab"`    // reopen where you left off, e.g. "hive/builder"
-		LogLimit   int    `json:"log_limit"`   // lines kept in the in-app log
-		AutoBackup bool   `json:"auto_backup"` // daily backup of settings, hives, gear, themes
-		Profile    string `json:"profile"`     // name of the macro profile last loaded
-		ReopenLast bool   `json:"reopen_last"` // start on the last page
-		WinSize    string `json:"window_size"` // compact | small | medium | large: the window has a fixed size, like Natro
-		OnTop      bool   `json:"stay_on_top"` // float above Roblox and other windows
+		HiveSlot   int     `json:"hive_slot"`
+		MoveSpeed  float64 `json:"move_speed"` // exact in-game movement speed, e.g. 33.35
+		KeyDelayMs int     `json:"key_delay_ms"`
+		Accent     string  `json:"accent"`
+		UIScale    int     `json:"ui_scale"`    // interface size in percent (90-175)
+		HiveOrient string  `json:"hive_orient"` // auto | vertical | horizontal
+		LastTab    string  `json:"last_tab"`    // reopen where you left off, e.g. "hive/builder"
+		LogLimit   int     `json:"log_limit"`   // lines kept in the in-app log
+		AutoBackup bool    `json:"auto_backup"` // daily backup of settings, hives, gear, themes
+		Profile    string  `json:"profile"`     // name of the macro profile last loaded
+		ReopenLast bool    `json:"reopen_last"` // start on the last page
+		WinSize    string  `json:"window_size"` // compact | small | medium | large: the window has a fixed size, like Natro
+		OnTop      bool    `json:"stay_on_top"` // float above Roblox and other windows
 	} `json:"settings"`
 	Hotkeys struct {
 		Start string `json:"start"`
@@ -108,10 +119,11 @@ func WinSize(c Config) (int, int) {
 func Defaults() Config {
 	var c Config
 	c.Version = 1
-	slot := Slot{Field: "None", Mode: "ai", Pattern: "Snake", Size: "M", Minutes: 10, Backpack: 95}
+	slot := Slot{Field: "None", Mode: "pattern", Pattern: "default", Size: "default", Minutes: 10, Backpack: 95}
 	c.Gather.Slots = []Slot{slot, slot, slot}
 	c.Gather.Slots[0].Field = "Pine Tree"
-	c.Gather.Return, c.Gather.Sprinkler = "walk", "center"
+	c.Gather.Return, c.Gather.Sprinkler, c.Gather.SprinklerType = "walk", "default", "basic"
+	c.Gather.Travel, c.Gather.HiveBees = "walk", 50
 	c.Quests.Order = "spirit_first"
 	c.Collect.Clock, c.Collect.Dispensers = true, true
 	c.Collect.ShrineItem, c.Collect.ShrineAmount = "Treat", 15000
@@ -194,11 +206,49 @@ func Sanitize(c Config) Config {
 		}
 		seen[*k] = true
 	}
+	c.Settings.MoveSpeed = min(max(c.Settings.MoveSpeed, 10), 100)
+	if c.Gather.Return != "reset" {
+		c.Gather.Return = "walk"
+	}
+	if c.Gather.Travel != "cannon" {
+		c.Gather.Travel = "walk"
+	}
+	if !slices.Contains(SprinklerTypes, c.Gather.SprinklerType) {
+		c.Gather.SprinklerType = "basic"
+	}
+	if !slices.Contains([]string{"default", "center", "upper", "lower", "left", "right", "upper left", "upper right", "lower left", "lower right"}, c.Gather.Sprinkler) {
+		c.Gather.Sprinkler = "default"
+	}
+	if c.Gather.HiveBees <= 0 {
+		c.Gather.HiveBees = 50
+	}
+	c.Gather.HiveBees = min(c.Gather.HiveBees, 50)
 	if len(c.Gather.Slots) > 3 {
 		c.Gather.Slots = c.Gather.Slots[:3]
 	}
 	for len(c.Gather.Slots) < 3 {
 		c.Gather.Slots = append(c.Gather.Slots, d.Gather.Slots[1])
+	}
+	for i := range c.Gather.Slots {
+		s := &c.Gather.Slots[i]
+		s.Mode = "pattern"
+		if s.Field != "None" && !slices.Contains(Fields, s.Field) {
+			s.Field = "None"
+		}
+		if s.Pattern != "default" && !slices.ContainsFunc(natro.Patterns(), func(p string) bool { return strings.EqualFold(p, s.Pattern) }) {
+			s.Pattern = "default"
+		}
+		if _, ok := PatternSizes[s.Size]; !ok {
+			s.Size = "default"
+		}
+		if s.Minutes <= 0 {
+			s.Minutes = 10
+		}
+		s.Minutes = min(s.Minutes, 240)
+		if s.Backpack <= 0 {
+			s.Backpack = 95
+		}
+		s.Backpack = min(max(s.Backpack, 5), 100)
 	}
 	return c
 }

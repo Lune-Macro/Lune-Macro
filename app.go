@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"lune/internal/natro"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -160,6 +161,22 @@ func (a *App) UIReady() Info {
 
 func (a *App) GetConfig() config.Config { return a.config() }
 func (a *App) GetFields() []string      { return config.Fields }
+
+// GatherInfo lists the gather patterns and each field's usual setup (from Natro Macro).
+type GatherInfo struct {
+	Patterns []string                      `json:"patterns"`
+	Defaults map[string]natro.FieldDefault `json:"defaults"`
+}
+
+func (a *App) GetGatherInfo() GatherInfo {
+	gi := GatherInfo{Patterns: natro.Patterns(), Defaults: map[string]natro.FieldDefault{}}
+	for _, f := range config.Fields {
+		if d, ok := natro.Default(f); ok {
+			gi.Defaults[f] = d
+		}
+	}
+	return gi
+}
 
 func (a *App) SaveConfig(c config.Config) error {
 	c = config.Sanitize(c)

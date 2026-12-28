@@ -1,0 +1,942 @@
+//go:build windows
+
+package engine
+
+// The gather loop, ported from Natro Macro (GPL-3.0, https://github.com/NatroTeam/NatroMacro):
+// reset to the hive, travel to a field with Natro's path, place the sprinkler, run a gather
+// pattern until the backpack is full or time is up, go back, and convert honey.
+// It only looks at the screen and presses keys.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"math"
+	"strings"
+	"time"
+
+	"lune/internal/ahk"
+	"lune/internal/config"
+	"lune/internal/natro"
+	"lune/internal/vision"
+	"lune/internal/win"
+)
+
+// Natro's key layout (scancodes).
+const (
+	kFwd, kLeft, kBack, kRight = "sc011", "sc01e", "sc01f", "sc020"
+	kRotLeft, kRotRight        = "sc033", "sc034"
+	kRotUp, kRotDown           = "sc149", "sc151"
+	kZoomIn, kZoomOut          = "sc017", "sc018"
+	kE, kR, kEsc, kEnter       = "sc012", "sc013", "sc001", "sc01c"
+	kSpace, kLShift, k1        = "sc039", "sc02a", "sc002"
+)
+
+var errLost = errors.New("lost")
+
+// bot holds one run's state.
+type bot struct {
+	e    *Engine
+	ctx  context.Context
+	cfg  config.Config
+	offY int // height of Roblox's top bar offset (Natro's GetYOffset)
+
+	pack          vision.Filter
+	packPct       int
+	hiveConfirmed bool
+	slotIdx       int
+}
+
+// ---------- screen helpers ----------
+
+func (b *bot) refresh() error {
+	if !win.IsWindow(b.e.Hwnd) {
+		return errors.New("Roblox closed. Stopping.")
+	}
+	b.e.Rect = win.ClientRect(b.e.Hwnd)
+	if !b.e.Rect.Ok() {
+		return errors.New("Roblox is minimized. Stopping.")
+	}
+	return nil
+}
+
+func (b *bot) grab(x, y, w, h int) *image.RGBA { return win.CaptureGame(b.e.Rect, x, y, w, h) }
+
+// see reports whether a Natro image is visible in a part of the game window.
+func (b *bot) see(name string, x, y, w, h, variation int) bool {
+	return vision.Has(b.grab(x, y, w, h), vision.MustLoad(name), image.Rectangle{}, variation)
+}
+
+// findYOffset is Natro's GetYOffset: find the honey/pollen bar to learn where Roblox's UI starts.
+func (b *bot) findYOffset() {
+	w := b.e.Rect.W
+	for i := 0; i < 20; i++ {
+		img := b.grab(w/2, 0, 60, 100)
+		if p, ok := vision.Find(img, vision.MustLoad("toppollen"), image.Rectangle{}, 20); ok {
+			if !vision.Has(img, vision.MustLoad("toppollenfill"), image.Rect(p.X, p.Y, p.X+41, p.Y+10), 20) {
+				b.offY = p.Y - 14
+				return
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	b.offY = 0
+}
+
+func (b *bot) readPack() int {
+	r, g, bl := vision.Pixel(b.grab(b.e.Rect.W/2+62, b.offY+6, 1, 1), 0, 0)
+	b.packPct = b.pack.Add(vision.BackpackPercent(r, g, bl))
+	return b.packPct
+}
+
+func (b *bot) atHive() bool { // "Collect pollen / make honey" banner under the top bar
+	return b.see("colhey", b.e.Rect.W/2-150, b.offY+40, 350, 60, 5)
+}
+
+func (b *bot) confirmAtHive() bool { // the E prompt at a hive
+	x, y := b.e.Rect.W/2-200, b.offY
+	img := b.grab(x, y, 400, 125)
+	return vision.Has(img, vision.MustLoad("makehoney"), image.Rectangle{}, 2) || vision.Has(img, vision.MustLoad("collectpollen"), image.Rectangle{}, 2)
+}
+
+func (b *bot) eButton() (img *image.RGBA, ok bool) {
+	img = b.grab(b.e.Rect.W/2-200, b.offY+36, 400, 120)
+	return img, vision.Has(img, vision.MustLoad("e_button"), image.Rectangle{}, 2)
+}
+
+func (b *bot) parkMouse() { win.MouseMove(b.e.Rect.X+350, b.e.Rect.Y+b.offY+100) }
+
+// ---------- keys and timing ----------
+
+func (b *bot) moveSpeed() float64 { return b.cfg.Settings.MoveSpeed }
+
+// wait sleeps d, pausing the clock while the macro is paused and re-pressing held keys afterwards.
+func (b *bot) wait(ctx context.Context, d time.Duration, held map[string]bool) error {
+	end := time.Now().Add(d)
+	for {
+		if ctx.Err() != nil {
+			return ErrStopped
+		}
+		if b.e.paused() {
+			left := time.Until(end)
+			if err := b.e.Check(b.ctx); err != nil {
+				return err
+			}
+			win.Activate(b.e.Hwnd)
+			time.Sleep(300 * time.Millisecond)
+			for k := range held {
+				win.KeyDown(k)
+			}
+			end = time.Now().Add(left)
+		}
+		left := time.Until(end)
+		if left <= 0 {
+			return nil
+		}
+		time.Sleep(min(left, 10*time.Millisecond))
+	}
+}
+
+func (b *bot) sleep(d time.Duration) error { return b.wait(b.ctx, d, nil) }
+
+func (b *bot) tap(key string, times int) error {
+	gap := time.Duration(max(b.cfg.Settings.KeyDelayMs, 20)) * time.Millisecond
+	for i := 0; i < times; i++ {
+		win.KeyDown(key)
+		time.Sleep(15 * time.Millisecond)
+		win.KeyUp(key)
+		if err := b.sleep(gap); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// hold presses keys for a number of tiles at the configured move speed (Natro's legacy Walk).
+func (b *bot) hold(tiles float64, keys ...string) error {
+	held := map[string]bool{}
+	for _, k := range keys {
+		win.KeyDown(k)
+		held[k] = true
+	}
+	err := b.wait(b.ctx, tilesToTime(tiles, b.moveSpeed()), held)
+	win.KeyUp(keys...)
+	return err
+}
+
+// ---------- running Natro scripts ----------
+
+// mover runs a Natro path or pattern script and owns the keys it holds.
+type mover struct {
+	b        *bot
+	ctx      context.Context
+	held     map[string]bool
+	keyDelay time.Duration
+}
+
+func (b *bot) newMover(ctx context.Context) *mover {
+	return &mover{b: b, ctx: ctx, held: map[string]bool{}}
+}
+
+func (m *mover) release() {
+	for k := range m.held {
+		win.KeyUp(k)
+	}
+	m.held = map[string]bool{}
+}
+
+func (m *mover) Send(s string) error {
+	evs, err := ahk.ParseSend(s)
+	if err != nil {
+		return err
+	}
+	for _, ev := range evs {
+		if m.ctx.Err() != nil {
+			return ErrStopped
+		}
+		if _, ok := win.ScanCode(ev.Key); !ok {
+			m.b.e.Log("warn", "Path pressed an unknown key: "+ev.Key)
+			continue
+		}
+		switch ev.Action {
+		case "down":
+			win.KeyDown(ev.Key)
+			m.held[ev.Key] = true
+		case "up":
+			win.KeyUp(ev.Key)
+			delete(m.held, ev.Key)
+		default:
+			for i := 0; i < ev.Count; i++ {
+				win.KeyDown(ev.Key)
+				time.Sleep(15 * time.Millisecond)
+				win.KeyUp(ev.Key)
+				gap := max(m.keyDelay, 20*time.Millisecond)
+				if err := m.b.wait(m.ctx, gap, m.held); err != nil {
+					return err
+				}
+			}
+		}
+		if m.keyDelay > 0 && ev.Action != "tap" {
+			if err := m.b.wait(m.ctx, m.keyDelay, m.held); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (m *mover) Walk(tiles float64) error {
+	return m.b.wait(m.ctx, tilesToTime(tiles, m.b.moveSpeed()), m.held)
+}
+
+func (m *mover) Sleep(ms float64) error {
+	return m.b.wait(m.ctx, time.Duration(ms*float64(time.Millisecond)), m.held)
+}
+
+func (m *mover) SetKeyDelay(ms float64) {
+	m.keyDelay = time.Duration(min(max(ms, 0), 1000) * float64(time.Millisecond))
+}
+
+func (m *mover) Call(name string, args []ahk.Value) (ahk.Value, bool, error) {
+	switch name {
+	case "nm_gotoramp":
+		return "", true, m.b.gotoRamp()
+	case "nm_gotocannon":
+		return "", true, m.b.gotoCannon()
+	}
+	return nil, false, nil
+}
+
+func (b *bot) scriptVars(extra map[string]ahk.Value) map[string]ahk.Value {
+	travel := "Walk"
+	if b.cfg.Gather.Travel == "cannon" {
+		travel = "Cannon"
+	}
+	v := map[string]ahk.Value{
+		"FwdKey": kFwd, "LeftKey": kLeft, "BackKey": kBack, "RightKey": kRight,
+		"RotLeft": kRotLeft, "RotRight": kRotRight, "RotUp": kRotUp, "RotDown": kRotDown,
+		"ZoomIn": kZoomIn, "ZoomOut": kZoomOut, "SC_E": kE, "SC_R": kR, "SC_Esc": kEsc, "SC_Enter": kEnter,
+		"SC_Space": kSpace, "SC_LShift": kLShift, "SC_1": k1,
+		"TCFBKey": kFwd, "AFCFBKey": kBack, "TCLRKey": kLeft, "AFCLRKey": kRight,
+		"MoveMethod": travel, "HiveSlot": float64(b.cfg.Settings.HiveSlot), "HiveBees": float64(b.cfg.Gather.HiveBees),
+		"size": 1.0, "reps": 1.0, "facingcorner": 0.0,
+	}
+	for k, x := range extra {
+		v[k] = x
+	}
+	return v
+}
+
+// runScript runs Natro source synchronously and releases its keys afterwards.
+func (b *bot) runScript(ctx context.Context, name, src string, vars map[string]ahk.Value) error {
+	s, err := ahk.Parse(src)
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	m := b.newMover(ctx)
+	defer m.release()
+	if err := ahk.NewRunner(m, b.scriptVars(vars)).Run(s); err != nil {
+		if errors.Is(err, ErrStopped) || ctx.Err() != nil {
+			return ErrStopped
+		}
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
+}
+
+// ---------- hive ----------
+
+// gotoRamp walks from the hive to the ramp (Natro's nm_gotoRamp).
+func (b *bot) gotoRamp() error {
+	b.hiveConfirmed = false
+	if err := b.hold(5, kFwd); err != nil {
+		return err
+	}
+	return b.hold(9.2*float64(b.cfg.Settings.HiveSlot)-4, kRight)
+}
+
+// gotoCannon walks along the wall to the red cannon and checks it's there (Natro's nm_gotoCannon).
+func (b *bot) gotoCannon() error {
+	w := b.e.Rect.W
+	cannon := func() bool { return b.see("redcannon", w/2-200, b.offY, 400, 125, 2) }
+	b.parkMouse()
+	for attempt := 1; attempt <= 10; attempt++ {
+		ctx, cancel := context.WithCancel(b.ctx)
+		m := b.newMover(ctx)
+		done := make(chan error, 1)
+		go func() { // jump onto the wall edge, then keep sliding right
+			err := m.Send("{" + kSpace + " down}{" + kRight + " down}")
+			if err == nil {
+				err = m.Sleep(100)
+			}
+			if err == nil {
+				err = m.Send("{" + kSpace + " up}")
+			}
+			if err == nil {
+				err = m.Walk(2)
+			}
+			if err == nil {
+				err = m.Send("{" + kFwd + " down}")
+			}
+			if err == nil {
+				err = m.Walk(1.5)
+			}
+			if err == nil {
+				err = m.Send("{" + kFwd + " up}")
+			}
+			if err == nil {
+				<-ctx.Done() // right stays held until the cannon is found
+			}
+			done <- err
+		}()
+		found := false
+		deadline := time.Now().Add(20 * time.Second)
+		for time.Now().Before(deadline) && !found {
+			if b.ctx.Err() != nil {
+				cancel()
+				m.release()
+				return ErrStopped
+			}
+			found = cannon()
+		}
+		cancel()
+		<-done
+		m.release()
+		if found { // make sure we didn't overrun it
+			found = false
+			for i := 0; i < 9; i++ {
+				if err := b.sleep(500 * time.Millisecond); err != nil {
+					return err
+				}
+				if cannon() {
+					found = true
+					break
+				}
+				if err := b.hold(1.5, kLeft); err != nil {
+					return err
+				}
+			}
+		}
+		if found {
+			return nil
+		}
+		b.e.Log("warn", fmt.Sprintf("Couldn't find the red cannon (try %d). Resetting.", attempt))
+		if err := b.reset(false); err != nil {
+			return err
+		}
+		if err := b.gotoRamp(); err != nil {
+			return err
+		}
+	}
+	return errors.New("couldn't reach the red cannon after 10 tries. Is Roblox frozen?")
+}
+
+// healthDead reads the health bar pixel (Natro's nm_HealthBar).
+func (b *bot) healthDead() bool {
+	r, g, bl := vision.Pixel(b.grab(b.e.Rect.W-100, 24, 50, 20), 25, 12)
+	in := func(c uint8) bool { return c >= 0x4D && c <= 0x83 }
+	return in(r) && in(g) && in(bl)
+}
+
+// setHiveCamera spins the camera until it sees honeycomb, then turns to face away from the hive
+// (Natro's nm_SetHiveCameraDirection). That fixed direction is what every path assumes.
+func (b *bot) setHiveCamera(rotations int) (bool, error) {
+	w, h := b.e.Rect.W, b.e.Rect.H
+	need := w * w / 3200
+	down := false
+	tries := 8 / rotations * 2
+	for i := 1; i <= tries; i++ {
+		if err := b.sleep(time.Duration(250+b.cfg.Settings.KeyDelayMs) * time.Millisecond); err != nil {
+			return false, err
+		}
+		img := b.grab(0, 3*h/4, w, h/4)
+		for _, name := range natro.Images("hive.") {
+			if vision.Count(img, vision.MustLoad(name), image.Rectangle{}, 4, need) >= need {
+				if err := b.tap(kRotRight, 4); err != nil {
+					return false, err
+				}
+				if down {
+					if err := b.tap(kRotUp, 1); err != nil {
+						return false, err
+					}
+				}
+				return true, b.tap(kZoomOut, 5)
+			}
+		}
+		if err := b.tap(kRotRight, rotations); err != nil {
+			return false, err
+		}
+		if i == tries/2 {
+			down = !down
+			if err := b.tap(map[bool]string{true: kRotDown, false: kRotUp}[down], 1); err != nil {
+				return false, err
+			}
+		}
+	}
+	return false, nil
+}
+
+// detectSpawn looks for the spawn pad colours (Natro's nm_DetectSpawn).
+func (b *bot) detectSpawn() (bool, error) {
+	w, h := b.e.Rect.W, b.e.Rect.H
+	if err := b.tap(kRotDown, 11); err != nil {
+		return false, err
+	}
+	if err := b.tap(kRotUp, 5); err != nil {
+		return false, err
+	}
+	for i := 0; i < 5; i++ {
+		if err := b.tap(kZoomIn, 1); err != nil {
+			return false, err
+		}
+		if err := b.sleep(50 * time.Millisecond); err != nil {
+			return false, err
+		}
+	}
+	need := w * w / 3200
+	found := false
+	for i := 0; i < 4 && !found; i++ {
+		if err := b.sleep(250 * time.Millisecond); err != nil {
+			return false, err
+		}
+		img := b.grab(0, 0, w, h/4)
+		for _, name := range natro.Images("spawn.") {
+			if vision.Count(img, vision.MustLoad(name), image.Rectangle{}, 5, need) >= need {
+				found = true
+				break
+			}
+		}
+		if !found {
+			if err := b.tap(kRotRight, 4); err != nil {
+				return false, err
+			}
+		}
+	}
+	if err := b.tap(kRotUp, 2); err != nil {
+		return false, err
+	}
+	for i := 0; i < 5; i++ {
+		if err := b.tap(kZoomOut, 1); err != nil {
+			return false, err
+		}
+		if err := b.sleep(50 * time.Millisecond); err != nil {
+			return false, err
+		}
+	}
+	return found, nil
+}
+
+// slotMoves are Natro's walks from the spawn pad to each hive slot.
+var slotMoves = [][]struct {
+	keys []string
+	dist float64
+}{
+	{{[]string{kRight}, 4}, {[]string{kRight, kFwd}, 20}},
+	{{[]string{kFwd, kRight}, 13}, {[]string{kFwd}, 6}},
+	{{[]string{kFwd}, 20}, {[]string{kBack}, 4}},
+	{{[]string{kLeft, kFwd}, 13}, {[]string{kFwd}, 6}},
+	{{[]string{kLeft}, 4}, {[]string{kLeft, kFwd}, 20}},
+	{{[]string{kLeft, kFwd}, 12}, {[]string{kLeft}, 13}, {[]string{kLeft, kFwd}, 10}},
+}
+
+// reset respawns at the hive and lines the camera up (Natro's nm_Reset). convert empties the backpack.
+func (b *bot) reset(convert bool) error {
+	for attempt := 1; !b.hiveConfirmed; attempt++ {
+		if attempt > 10 {
+			return errors.New("couldn't get back to the hive after 10 resets. Check that your hive slot is right in Settings")
+		}
+		if err := b.refresh(); err != nil {
+			return err
+		}
+		win.ReleaseAll()
+		win.Activate(b.e.Hwnd)
+		b.findYOffset()
+		b.parkMouse()
+		b.e.Log("info", fmt.Sprintf("Resetting character (try %d)", attempt))
+
+		delay := time.Duration(250+b.cfg.Settings.KeyDelayMs) * time.Millisecond
+		for _, k := range []string{kEsc, kR, kEnter} {
+			win.KeyDown(k)
+			time.Sleep(30 * time.Millisecond)
+			win.KeyUp(k)
+			if err := b.sleep(delay); err != nil {
+				return err
+			}
+		}
+		// wait for the health bar to empty, then fill again
+		n := 0
+		for i := 0; n < 2 && i < 80; i++ {
+			if err := b.sleep(100 * time.Millisecond); err != nil {
+				return err
+			}
+			dead := b.see("emptyhealth", 0, 0, b.e.Rect.W, 50, 10) || b.healthDead()
+			if dead == (n == 0) {
+				n++
+			}
+		}
+		if err := b.sleep(time.Duration(2000+1000*attempt) * time.Millisecond); err != nil {
+			return err
+		}
+
+		if !b.atHive() {
+			spawn, err := b.detectSpawn()
+			if err != nil {
+				return err
+			}
+			if spawn {
+				b.e.Log("info", fmt.Sprintf("Walking from the spawn pad to hive slot %d", b.cfg.Settings.HiveSlot))
+				if err := b.tap(kZoomOut, 8); err != nil {
+					return err
+				}
+				for _, mv := range slotMoves[b.cfg.Settings.HiveSlot-1] {
+					if err := b.hold(mv.dist, mv.keys...); err != nil {
+						return err
+					}
+				}
+				if err := b.sleep(500 * time.Millisecond); err != nil {
+					return err
+				}
+				b.hiveConfirmed = b.atHive()
+				continue
+			}
+		}
+		ok, err := b.setHiveCamera(4)
+		if err != nil {
+			return err
+		}
+		b.hiveConfirmed = ok
+		if !ok {
+			b.e.Log("warn", "Couldn't line up with the hive. Trying again.")
+		}
+	}
+	if convert {
+		return b.convert()
+	}
+	return nil
+}
+
+// findHiveSlot slides left along the hives until the E prompt shows (Natro's nm_findHiveSlot).
+func (b *bot) findHiveSlot() (bool, error) {
+	b.parkMouse()
+	ok := b.confirmAtHive()
+	if !ok {
+		win.KeyDown(kLeft)
+		end := time.Now().Add(15 * time.Second)
+		for time.Now().Before(end) && !ok {
+			if err := b.e.Check(b.ctx); err != nil {
+				win.KeyUp(kLeft)
+				return false, err
+			}
+			ok = b.confirmAtHive()
+		}
+		win.KeyUp(kLeft)
+	}
+	if !ok {
+		return false, nil
+	}
+	for i := 0; i < 9; i++ { // check we didn't slide past it
+		if err := b.sleep(500 * time.Millisecond); err != nil {
+			return false, err
+		}
+		if b.confirmAtHive() {
+			return true, nil
+		}
+		if err := b.hold(1.5, kRight); err != nil {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// convert makes honey at the hive until the backpack is empty (Natro's nm_convert, without balloons).
+func (b *bot) convert() error {
+	img, ok := b.eButton()
+	if !b.hiveConfirmed || !ok {
+		return nil
+	}
+	press := func() {
+		win.KeyDown(kE)
+		time.Sleep(100 * time.Millisecond)
+		win.KeyUp(kE)
+	}
+	if vision.Has(img, vision.MustLoad("makehoney"), image.Rectangle{}, 2) {
+		press()
+	}
+	b.pack.Reset()
+	if b.readPack() == 0 {
+		if err := b.sleep(time.Second); err != nil {
+			return err
+		}
+		if b.readPack() == 0 {
+			return nil
+		}
+	}
+	b.e.Log("info", "Converting honey")
+	start := time.Now()
+	for time.Since(start) < 5*time.Minute {
+		if err := b.sleep(time.Second); err != nil {
+			return err
+		}
+		if err := b.refresh(); err != nil {
+			return err
+		}
+		img, ok := b.eButton()
+		if vision.Has(img, vision.MustLoad("makehoney"), image.Rectangle{}, 2) {
+			press()
+		}
+		if !ok || b.readPack() == 0 {
+			break
+		}
+	}
+	b.e.Log("done", fmt.Sprintf("Converted in %s", time.Since(start).Round(time.Second)))
+	return nil
+}
+
+// ---------- field ----------
+
+// move holds keys for ms milliseconds scaled to move speed 18 (Natro's nm_Move with MoveSpeedFactor).
+func (b *bot) move(ms float64, keys ...string) error {
+	factor := math.Round(18/b.moveSpeed()*100) / 100
+	held := map[string]bool{}
+	for _, k := range keys {
+		win.KeyDown(k)
+		held[k] = true
+	}
+	err := b.wait(b.ctx, time.Duration(ms*factor*float64(time.Millisecond)), held)
+	win.KeyUp(keys...)
+	return err
+}
+
+func (b *bot) jumpSprinkler(jumpDelay *time.Duration) error {
+	w, h := b.e.Rect.W, b.e.Rect.H
+	for i := 0; i < 3; i++ {
+		win.KeyDown(kSpace)
+		if err := b.sleep(*jumpDelay); err != nil {
+			win.KeyUp(kSpace)
+			return err
+		}
+		win.KeyDown(k1)
+		time.Sleep(20 * time.Millisecond)
+		win.KeyUp(k1, kSpace)
+		if err := b.sleep(500 * time.Millisecond); err != nil {
+			return err
+		}
+		img := b.grab(w-356, h-326, 340, 300)
+		switch {
+		case vision.Has(img, vision.MustLoad("standing"), image.Rectangle{}, 20): // jumped too high
+			*jumpDelay = max(*jumpDelay-50*time.Millisecond, 100*time.Millisecond)
+		case vision.Has(img, vision.MustLoad("thisclose"), image.Rectangle{}, 20): // not high enough
+			*jumpDelay = min(*jumpDelay+50*time.Millisecond, 500*time.Millisecond)
+		default:
+			return b.sleep(600*time.Millisecond - *jumpDelay)
+		}
+		if err := b.sleep(600*time.Millisecond - *jumpDelay); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setSprinkler walks to the sprinkler spot and places sprinkler(s) (Natro's nm_setSprinkler).
+func (b *bot) setSprinkler(field, loc string, dist float64) error {
+	typ := b.cfg.Gather.SprinklerType
+	if typ == "none" {
+		return nil
+	}
+	size, ok := fieldSize[strings.ToLower(field)]
+	if !ok {
+		return nil
+	}
+	flen, fwid := size[0]*dist/10, size[1]*dist/10
+	l := strings.ToLower(loc)
+	if strings.Contains(l, "upper") {
+		if err := b.move(flen, kFwd); err != nil {
+			return err
+		}
+	} else if strings.Contains(l, "lower") {
+		if err := b.move(flen, kBack); err != nil {
+			return err
+		}
+	}
+	if strings.Contains(l, "left") {
+		if err := b.move(fwid, kLeft); err != nil {
+			return err
+		}
+	} else if strings.Contains(l, "right") {
+		if err := b.move(fwid, kRight); err != nil {
+			return err
+		}
+	}
+	if l == "center" {
+		if err := b.sleep(time.Second); err != nil {
+			return err
+		}
+	}
+	if typ == "basic" || typ == "supreme" {
+		return b.tap(k1, 1)
+	}
+	jd := 200 * time.Millisecond
+	if err := b.jumpSprinkler(&jd); err != nil {
+		return err
+	}
+	upper, left := strings.Contains(l, "upper"), strings.Contains(l, "left")
+	pick := func(cond bool, a, c string) string {
+		if cond {
+			return a
+		}
+		return c
+	}
+	// second sprinkler (silver, golden, diamond)
+	if err := b.move(1000, pick(upper, kBack, kFwd)); err != nil {
+		return err
+	}
+	if err := b.sleep(500 * time.Millisecond); err != nil {
+		return err
+	}
+	if err := b.jumpSprinkler(&jd); err != nil {
+		return err
+	}
+	if typ == "silver" {
+		return b.move(1000, pick(upper, kFwd, kBack))
+	}
+	// third (golden, diamond)
+	if err := b.move(1000, pick(left, kRight, kLeft)); err != nil {
+		return err
+	}
+	if err := b.sleep(500 * time.Millisecond); err != nil {
+		return err
+	}
+	if err := b.jumpSprinkler(&jd); err != nil {
+		return err
+	}
+	if typ == "golden" {
+		return b.move(1400, pick(upper, kFwd, kBack), pick(left, kLeft, kRight))
+	}
+	// fourth (diamond)
+	if err := b.move(1000, pick(upper, kFwd, kBack)); err != nil {
+		return err
+	}
+	if err := b.sleep(500 * time.Millisecond); err != nil {
+		return err
+	}
+	if err := b.jumpSprinkler(&jd); err != nil {
+		return err
+	}
+	return b.move(1000, pick(left, kLeft, kRight))
+}
+
+// gather runs one gather trip for a slot. Returns why it ended.
+func (b *bot) gather(p gatherPlan) (string, error) {
+	gtf, err := natro.Path("gtf", p.field)
+	if err != nil {
+		return "", err
+	}
+	pattern, err := natro.Pattern(p.pattern)
+	if err != nil {
+		return "", err
+	}
+	b.e.Log("info", fmt.Sprintf("Traveling to %s", p.field))
+	b.hiveConfirmed = false
+	if err := b.runScript(b.ctx, "path to "+p.field, gtf, nil); err != nil {
+		return "", err
+	}
+	if err := b.refresh(); err != nil {
+		return "", err
+	}
+	if err := b.setSprinkler(p.field, p.sprinkler, p.dist); err != nil {
+		return "", err
+	}
+	rot := map[string]string{"left": kRotLeft, "right": kRotRight}[strings.ToLower(p.camera)]
+	if rot != "" && p.turns > 0 {
+		if err := b.tap(rot, p.turns); err != nil {
+			return "", err
+		}
+	}
+	vars := map[string]ahk.Value{"size": p.size, "reps": p.reps, "facingcorner": map[bool]float64{true: 1, false: 0}[facingCorner(p)]}
+	if p.invertFB {
+		vars["TCFBKey"], vars["AFCFBKey"] = kBack, kFwd
+	}
+	if p.invertLR {
+		vars["TCLRKey"], vars["AFCLRKey"] = kRight, kLeft
+	}
+	b.e.Log("info", fmt.Sprintf("Gathering in %s: %s pattern, up to %d min or %d%% backpack", p.field, p.pattern, p.minutes, p.until))
+
+	limit := time.Duration(p.minutes) * time.Minute
+	start := time.Now()
+	paused := time.Duration(0)
+	reason := ""
+	b.pack.Reset()
+	b.parkMouse()
+	resumes := b.e.resumeCount()
+	for reason == "" {
+		if time.Since(start)-paused >= limit {
+			reason = "time limit"
+			break
+		}
+		win.MouseDown()
+		ctx, cancel := context.WithCancel(b.ctx)
+		done := make(chan error, 1)
+		go func() { done <- b.runScript(ctx, p.pattern+" pattern", pattern, vars) }()
+		tick := time.NewTicker(time.Second)
+	watch:
+		for {
+			select {
+			case err := <-done:
+				tick.Stop()
+				cancel()
+				if err != nil {
+					win.MouseUp()
+					return "", err
+				}
+				break watch
+			case <-tick.C:
+				if b.e.paused() {
+					t := time.Now()
+					if err := b.e.Check(b.ctx); err != nil {
+						break // the pattern goroutine sees the stop too
+					}
+					paused += time.Since(t)
+				}
+				if rc := b.e.resumeCount(); rc != resumes { // pausing let go of the mouse: hold it again
+					resumes = rc
+					win.Activate(b.e.Hwnd)
+					win.MouseDown()
+				}
+				if err := b.refresh(); err != nil {
+					cancel()
+					<-done
+					tick.Stop()
+					win.MouseUp()
+					return "", err
+				}
+				if pct := b.readPack(); pct >= p.until-2 {
+					reason = fmt.Sprintf("backpack %d%%", pct)
+				} else if time.Since(start)-paused >= limit {
+					reason = "time limit"
+				}
+				if reason != "" {
+					cancel()
+					<-done
+					tick.Stop()
+					break watch
+				}
+			}
+		}
+		win.MouseUp()
+		if b.ctx.Err() != nil {
+			return "", ErrStopped
+		}
+	}
+	if rot != "" && p.turns > 0 { // turn the camera back
+		back := map[string]string{kRotLeft: kRotRight, kRotRight: kRotLeft}[rot]
+		if err := b.tap(back, p.turns); err != nil {
+			return "", err
+		}
+	}
+	return reason, nil
+}
+
+// goHome returns to the hive after gathering, then converts.
+func (b *bot) goHome(field string) error {
+	if b.cfg.Gather.Return == "walk" {
+		wf, err := natro.Path("wf", field)
+		if err != nil {
+			return err
+		}
+		b.e.Log("info", "Walking back to the hive")
+		if err := b.runScript(b.ctx, "path from "+field, wf, nil); err != nil {
+			return err
+		}
+		ok, err := b.findHiveSlot()
+		if err != nil {
+			return err
+		}
+		if ok {
+			b.hiveConfirmed = true
+			return b.convert()
+		}
+		b.e.Log("warn", "Didn't end up at the hive. Resetting instead.")
+	}
+	b.hiveConfirmed = false
+	return b.reset(true)
+}
+
+// gatherLoop is the main macro loop: cycles through the enabled gather slots forever.
+func (e *Engine) gatherLoop(ctx context.Context, cfg config.Config) error {
+	var slots []config.Slot
+	for _, s := range cfg.Gather.Slots {
+		if s.Field != "None" {
+			slots = append(slots, s)
+		}
+	}
+	if len(slots) == 0 {
+		return errors.New("no gather field picked. Choose one on Macro → Gather")
+	}
+	b := &bot{e: e, ctx: ctx, cfg: cfg}
+	if err := b.refresh(); err != nil {
+		return err
+	}
+	b.findYOffset()
+	e.Log("info", fmt.Sprintf("Hive slot %d, move speed %g, %s travel, %s sprinkler", cfg.Settings.HiveSlot, cfg.Settings.MoveSpeed, cfg.Gather.Travel, cfg.Gather.SprinklerType))
+	for {
+		if err := e.Check(ctx); err != nil {
+			return err
+		}
+		if err := b.reset(true); err != nil {
+			return err
+		}
+		slot := slots[b.slotIdx%len(slots)]
+		b.slotIdx++
+		p := planFor(slot, cfg)
+		start := time.Now()
+		reason, err := b.gather(p)
+		if err != nil {
+			return err
+		}
+		e.Log("done", fmt.Sprintf("Gathered in %s for %s (%s)", p.field, time.Since(start).Round(time.Second), reason))
+		if err := b.goHome(p.field); err != nil {
+			return err
+		}
+	}
+}
