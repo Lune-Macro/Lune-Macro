@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,5 +51,16 @@ func TestSaveRoundTrip(t *testing.T) {
 	got, warn := Load()
 	if warn != "" || got.Hotkeys.Start != "F6" || !strings.Contains(got.Theme["name"].(string), "Midnight") {
 		t.Fatalf("%q %+v", warn, got.Hotkeys)
+	}
+}
+
+func TestMoveSpeedDecimals(t *testing.T) {
+	c := Defaults()
+	c.Settings.MoveSpeed = 33.35
+	c = Sanitize(c)
+	b, _ := json.Marshal(c)
+	var back Config
+	if err := json.Unmarshal(b, &back); err != nil || back.Settings.MoveSpeed != 33.35 {
+		t.Fatalf("move speed %v (err %v)", back.Settings.MoveSpeed, err)
 	}
 }
