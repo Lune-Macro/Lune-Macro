@@ -264,7 +264,9 @@
     const svg = $("hv-svg");
     svg.setAttribute("viewBox", `-6 -6 ${W + 12} ${H + 12}`);
     const outer = hexPts(R * 0.95, rot), inner = hexPts(R * 0.8, rot);
-    let html = `<defs><clipPath id="hv-clip"><polygon points="${hexPts(R * 0.86, rot)}"/></clipPath></defs>`;
+    // the whole bee icon sits inside the comb cell, a bit smaller, on a dark cell like the game's hive
+    const IC = 54, ICY = -31; // icon size and top, in cell units (R = 50)
+    let html = `<defs><clipPath id="hv-clip"><rect x="${-IC / 2}" y="${ICY}" width="${IC}" height="${IC}" rx="7"/></clipPath></defs>`;
     S.hive.slots.forEach((s, i) => {
       if (i >= size()) return;
       const [x, y] = cellPos(i);
@@ -275,7 +277,7 @@
       html += `<polygon class="hx" points="${outer}"/>`;
       if (!s.bee) html += `<text class="num">${i + 1}</text><text class="plus">+</text>`;
       else {
-        html += ic ? `<image href="${esc(ic)}" x="${-R * 0.86}" y="${-R * 0.86}" width="${R * 1.72}" height="${R * 1.72}" clip-path="url(#hv-clip)" preserveAspectRatio="xMidYMid slice"/>`
+        html += ic ? `<polygon class="bg" points="${inner}"/><image href="${esc(ic)}" x="${-IC / 2}" y="${ICY}" width="${IC}" height="${IC}" clip-path="url(#hv-clip)" preserveAspectRatio="xMidYMid slice"/>`
           : `<polygon class="na" points="${inner}"/><text class="ini">${initials(s.bee)}</text>`;
         html += `<g class="lv"><rect x="-15" y="21" width="30" height="16" rx="8"/><text y="32.5">${s.level || 1}</text></g>`;
         if (s.mutation) html += `<circle class="mut" cx="27" cy="-24" r="6"><title>${esc(s.mutation)}</title></circle>`;
