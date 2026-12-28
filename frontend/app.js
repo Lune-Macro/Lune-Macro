@@ -22,7 +22,7 @@ const TAB_TITLES = { overview: "Home", hive: "Hive & Gear", macro: "Macro", kill
 // pages moved in v0.6.2: old "tab/sub" names (saved last page, links) map to where they live now
 const MOVED = { "gear/loadout": "hive/loadout", "gear/collection": "hive/collection", "gather/fields": "macro/gather", "gather/options": "macro/gather",
   "quests/bears": "macro/quests", "quests/order": "macro/quests", "bugs/bugs": "kill/mobs", "collect/collect": "collect/auto", "collect/shrine": "collect/auto", "macro/bugs": "kill/mobs", "macro/collect": "collect/auto",
-  "settings/themes": "settings/appearance", "settings/hotkeys": "settings/general", "settings/about": "settings/data", "settings/macro": "settings/profiles" };
+  "settings/themes": "settings/appearance", "settings/hotkeys": "settings/general", "settings/about": "settings/data" };
 const OLD_TABS = { gear: "hive/loadout", gather: "macro/gather", quests: "macro/quests", bugs: "kill/mobs", misc: "settings/general" };
 function resolvePage(tab, sub) {
   const to = MOVED[tab + "/" + sub] || (!TAB_TITLES[tab] && OLD_TABS[tab]);

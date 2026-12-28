@@ -13,7 +13,8 @@ import (
 	"time"
 )
 
-var colors = map[string]int{"info": 0xF7A52F, "warn": 0xE3C46A, "error": 0xE36A6A, "done": 0x7FCF8A}
+// colours follow the Lune logo (#FEAB06); errors stay red so they stand out
+var colors = map[string]int{"info": 0xFEAB06, "done": 0xFEAB06, "warn": 0xFFC94A, "error": 0xE5533D}
 
 // Target is where and as whom to post. Empty Name/Avatar keep the webhook's own name and
 // picture from Discord's channel settings.
