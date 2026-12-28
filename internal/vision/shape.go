@@ -253,3 +253,27 @@ func HasBanner(h *image.RGBA, region image.Rectangle) bool {
 	blue, white := Banner(h, region)
 	return blue >= 0.45 && white >= 0.04 && white <= 0.45
 }
+
+// HoneyText reports whether a pixel is the yellow digit colour of the honey counter.
+func HoneyText(r, g, b uint8) bool {
+	return r >= 200 && g >= 170 && b >= 70 && b <= 175 && int(r)-int(b) >= 60
+}
+
+// Ink returns a black-on-white copy of img where only pixels that pass keep are black. Text
+// readers do much better on that than on coloured, outlined text over a busy background.
+func Ink(img *image.RGBA, keep func(r, g, b uint8) bool) *image.RGBA {
+	b := img.Bounds()
+	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	for y := 0; y < b.Dy(); y++ {
+		for x := 0; x < b.Dx(); x++ {
+			i := img.PixOffset(b.Min.X+x, b.Min.Y+y)
+			v := uint8(255)
+			if keep(img.Pix[i], img.Pix[i+1], img.Pix[i+2]) {
+				v = 0
+			}
+			j := out.PixOffset(x, y)
+			out.Pix[j], out.Pix[j+1], out.Pix[j+2], out.Pix[j+3] = v, v, v, 255
+		}
+	}
+	return out
+}

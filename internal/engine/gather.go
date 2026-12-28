@@ -71,24 +71,7 @@ func (b *bot) see(name string, x, y, w, h, variation int) bool {
 // findYOffset is Natro's GetYOffset: find the honey/pollen bar to learn where Roblox's UI starts.
 // It tries Natro's picture first, then the "Pollen" label's shape (Roblox's newer text rendering
 // and taller top bar don't match Natro's picture).
-func (b *bot) findYOffset() {
-	w := b.e.Rect.W
-	for i := 0; i < 20; i++ {
-		img := b.grab(w/2, 0, 60, 100)
-		if p, ok := vision.Find(img, vision.MustLoad("toppollen"), image.Rectangle{}, 20); ok {
-			if !vision.Has(img, vision.MustLoad("toppollenfill"), image.Rect(p.X, p.Y, p.X+41, p.Y+10), 20) {
-				b.offY = p.Y - 14
-				return
-			}
-		}
-		if p, _, ok := vision.FindShape(b.grab(w/2-60, 0, 260, 160), vision.LoadShape("pollenlabel", vision.DarkText), 0.85); ok {
-			b.offY = p.Y - 11
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	b.offY = 0
-}
+func (b *bot) findYOffset() { b.offY = topOffset(b.e.Rect) }
 
 func (b *bot) readPack() int {
 	r, g, bl := vision.Pixel(b.grab(b.e.Rect.W/2+62, b.offY+6, 1, 1), 0, 0)

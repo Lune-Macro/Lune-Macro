@@ -7,12 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"runtime/debug"
 	"sync"
 	"time"
 
 	"lune/internal/config"
 	"lune/internal/ocr"
+	"lune/internal/vision"
 	"lune/internal/webhook"
 	"lune/internal/win"
 )
@@ -171,7 +173,32 @@ func (e *Engine) ReadHoney() int64 {
 		return 0
 	}
 	x := max(0, e.Rect.W/2-320)
+	off := topOffset(e.Rect)
+	img := win.CaptureGame(e.Rect, x, max(0, off), 320, 50)
+	// the honey digits are yellow with a dark outline: keep only the yellow, then read it
+	if h := ocr.Number(vision.Ink(img, vision.HoneyText), 3); h > 0 {
+		return h
+	}
 	return ocr.Number(win.CaptureGame(e.Rect, x, 0, 320, 70), 3)
+}
+
+// topOffset is where Roblox's UI starts below its top bar (Natro's GetYOffset), found from the
+// "Pollen" label on the honey/pollen bar. Natro's picture is tried first, then the label's shape.
+func topOffset(r win.Rect) int {
+	w := r.W
+	for i := 0; i < 20; i++ {
+		img := win.CaptureGame(r, w/2, 0, 60, 100)
+		if p, ok := vision.Find(img, vision.MustLoad("toppollen"), image.Rectangle{}, 20); ok {
+			if !vision.Has(img, vision.MustLoad("toppollenfill"), image.Rect(p.X, p.Y, p.X+41, p.Y+10), 20) {
+				return p.Y - 14
+			}
+		}
+		if p, _, ok := vision.FindShape(win.CaptureGame(r, w/2-60, 0, 260, 160), vision.LoadShape("pollenlabel", vision.DarkText), 0.85); ok {
+			return p.Y - 11
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return 0
 }
 
 func (e *Engine) run(ctx context.Context) {
