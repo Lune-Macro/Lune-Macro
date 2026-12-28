@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="hive.css">
 <link rel="stylesheet" href="gear.css">
 <link rel="stylesheet" href="planner.css">
+<link rel="stylesheet" href="progress.css">
 <link rel="stylesheet" href="settings.css">
 </head>
 <body>
@@ -21,11 +22,12 @@
       <button data-tab="macro" title="Macro: gather, quests"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M12 9.5c0-3 1.5-5 0-6.5-1.5 1.5 0 3.5 0 6.5M14.5 12c3 0 5 1.5 6.5 0-1.5-1.5-3.5 0-6.5 0M12 14.5c0 3-1.5 5 0 6.5 1.5-1.5 0-3.5 0-6.5M9.5 12c-3 0-5-1.5-6.5 0 1.5 1.5 3.5 0 6.5 0"/></svg><span>Macro</span></button>
       <button data-tab="kill" title="Kill: mobs, bosses, Robo Bear, stats"><svg viewBox="0 0 24 24"><path d="M14.5 4l5.5 5.5-9 9H5.5V13zM12.5 6l5.5 5.5M4 20l3-3"/></svg><span>Kill</span></button>
       <button data-tab="collect" title="Collect: inventory, goals, crafting, auto-collect"><svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/></svg><span>Collect</span></button>
+      <button data-tab="progress" title="Progress: the progression guide, your goals, materials, gifted types"><svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg><span>Progress</span></button>
       <button data-tab="settings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
     </nav>
     <span class="rail-sep"></span>
     <a class="rail-foot" href="https://discord.gg/P6Z3xewhE6" target="_blank" title="Discord"><svg viewBox="0 0 24 24"><path d="M8 17c-2 0-4-1-5-2 0-4 1-8 3-10 1-.5 2-1 3-1l1 1.5h4L15 4c1 0 2 .5 3 1 2 2 3 6 3 10-1 1-3 2-5 2l-1-2"/><circle cx="9" cy="11.5" r="1.2"/><circle cx="15" cy="11.5" r="1.2"/></svg></a>
-    <span class="ver" id="ver">v0.11.5</span>
+    <span class="ver" id="ver">v0.12.0</span>
   </aside>
 
   <div class="main">
@@ -269,6 +271,32 @@
         <div class="card note" id="ks-rec"></div>
       </section>
 
+      <!-- ===== Progress ===== -->
+      <section class="page pl-doc pg-page" data-tab="progress" data-sub="guide" data-label="Guide" data-ic="bookmark" id="pg-view">
+        <div class="pg-bar">
+          <label class="pg-f">Profile <span class="pg-row"><select id="pg-prof"></select><button class="ib" id="pg-prof-more" title="Profile options"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg></button></span></label>
+          <label class="pg-f">Your honey <input type="text" id="pg-honey" placeholder="e.g. 1.2B" inputmode="decimal"></label>
+          <label class="pg-f">Stage 4 path <select id="pg-path"><option value="both">Keep both open</option><option value="petal-belt">Petal Belt first</option><option value="diamond-mask">Diamond Mask first</option></select></label>
+          <span class="grow"></span>
+          <div class="pg-f pg-tools"><span class="pg-sub" id="pg-overall"></span><span><button class="btn ghost sm" id="pg-expand">Expand all</button><button class="btn ghost sm" id="pg-collapse">Collapse all</button></span></div>
+        </div>
+        <div class="card note pg-src"><b>Guide</b> stages follow a Bee Swarm progression guide video. Costs are copied as shown there; skip anything that doesn't fit how you play. Materials you have come from your Collect inventory (<span id="pg-inv"></span>), so you only enter them once.</div>
+        <div id="pg-stages" class="pg-stages"></div>
+        <div class="label pl-lh">Your goals <span class="pg-sub">not from the guide</span><button class="gd-add" id="pg-add-goal">+ Add goal</button></div>
+        <div id="pg-custom"></div>
+      </section>
+      <section class="page pl-doc pg-page" data-tab="progress" data-sub="materials" data-label="Materials" data-ic="box">
+        <div class="card note">What everything you haven't finished still needs. Done, skipped and off-path upgrades don't count. "You have" is your Collect inventory (<span id="pg-inv2"></span>); change a number here and it changes there too.</div>
+        <div class="pg-honeysum" id="pg-honey-sum"></div>
+        <div id="pg-mats" class="pg-mats-wrap"></div>
+      </section>
+      <section class="page pl-doc pg-page" data-tab="progress" data-sub="gifted" data-label="Gifted types" data-ic="target">
+        <div id="pg-gift-sum" class="pg-gift-sum"></div>
+        <div class="label pl-lh">Your gifted types <span class="pg-sub">click a bee to mark it gifted</span><button class="gd-add" id="pg-gift-hives">Fill from my saved hives</button><button class="gd-add" id="pg-gift-clear">Clear</button></div>
+        <div id="pg-gift-grid"></div>
+        <p class="pg-missing" id="pg-gift-missing"></p>
+      </section>
+
       <!-- ===== Collect ===== -->
       <section class="page hv-page pl-page" data-tab="collect" data-sub="inventory" data-label="Inventory" data-ic="box">
         <div class="hv">
@@ -487,6 +515,8 @@
 <script src="data/icons.js"></script>
 <script src="kill.js"></script>
 <script src="collect.js"></script>
+<script src="data/progression.js"></script>
+<script src="progress.js"></script>
 <script src="app.js"></script>
 <script src="settings.js"></script>
 </body>

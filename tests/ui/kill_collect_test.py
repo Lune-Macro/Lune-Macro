@@ -14,7 +14,7 @@ async def main():
     go=lambda t,s: pg.evaluate(f'LuneApp.showTab("{t}","{s}")')
     W=lambda ms=450: pg.wait_for_timeout(ms)
     rail=await pg.eval_on_selector_all('.rail [data-tab] span','e=>e.map(x=>x.textContent)')
-    check('rail has Kill and Collect', rail==['Home','Hive','Macro','Kill','Collect','Settings'], rail)
+    check('rail has Kill and Collect', rail==['Home','Hive','Macro','Kill','Collect','Progress','Settings'], rail)
     check('rail border gone', await pg.evaluate('getComputedStyle(document.querySelector(".rail")).borderRightWidth')=='0px')
     # old pages migrate
     await go('macro','bugs'); await W(200)

@@ -48,6 +48,7 @@
     if (D.history.length > 400) D.history.splice(0, D.history.length - 400);
     checkGoals();
     save();
+    window.dispatchEvent(new CustomEvent("lune-inventory"));
   }
   const goalNeed = (g) => g.items.reduce((a, x) => a + x.qty, 0);
   const goalHave = (g) => g.items.reduce((a, x) => a + Math.min(have(x.item), x.qty), 0);
@@ -265,7 +266,7 @@
     $("c-cat").onchange = (e) => { S.cat = e.target.value; renderInventory(); };
     $("c-q").oninput = (e) => { S.q = e.target.value; renderInventory(); };
     $("c-filter").onchange = (e) => { S.filter = e.target.value; renderInventory(); };
-    $("c-prof").onchange = (e) => { D.active = e.target.value; checkGoals(); save(); renderAll(); };
+    $("c-prof").onchange = (e) => { D.active = e.target.value; checkGoals(); save(); renderAll(); window.dispatchEvent(new CustomEvent("lune-inventory")); };
     $("c-prof-more").onclick = profMenu;
     $("c-hist-clear").onclick = async () => { if (D.history.length && (await UI().ask({ title: "Clear change history?", ok: "Clear", danger: true }))) { D.history = []; save(); renderSideInfo(); } };
     $("g-new").onclick = () => goalEditor(null);
@@ -273,6 +274,13 @@
     window.addEventListener("lune-page", (e) => { if (e.detail.tab === "collect") open(); });
   }
   async function open() { if (!S.ready) { await load(); S.ready = true; checkGoals(); } renderAll(); }
-  window.LuneCollect = { open, flush: () => (S.saveT ? saveNow() : Promise.resolve()), _data: D };
+  // shared inventory for other pages (Progress): same numbers, entered once
+  async function ensure() { if (!S.ready) { await load(); S.ready = true; checkGoals(); } }
+  window.LuneCollect = {
+    open, flush: () => (S.saveT ? saveNow() : Promise.resolve()), _data: D, ensure,
+    have: (id) => (S.ready ? have(id) : 0),
+    setHave: (id, n, why) => { if (!S.ready || !item(id)) return; setQty(id, n, why); renderAll(); window.dispatchEvent(new CustomEvent("lune-inventory")); },
+    inventoryName: () => (S.ready ? prof().name : ""),
+  };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire); else wire();
 })();

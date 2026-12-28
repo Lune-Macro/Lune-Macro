@@ -19,7 +19,7 @@ const IC = {
   tool: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',
 };
 const svg = (k) => `<svg viewBox="0 0 24 24">${IC[k] || IC.grid}</svg>`;
-const TAB_TITLES = { overview: "Home", hive: "Hive & Gear", macro: "Macro", kill: "Kill", collect: "Collect", settings: "Settings" };
+const TAB_TITLES = { overview: "Home", hive: "Hive & Gear", macro: "Macro", kill: "Kill", collect: "Collect", progress: "Progress", settings: "Settings" };
 // pages moved in v0.6.2: old "tab/sub" names (saved last page, links) map to where they live now
 const MOVED = { "gear/loadout": "hive/loadout", "gear/collection": "hive/collection", "gather/fields": "macro/gather", "gather/options": "macro/gather",
   "quests/bears": "macro/quests", "quests/order": "macro/quests", "bugs/bugs": "kill/mobs", "collect/collect": "collect/auto", "collect/shrine": "collect/auto", "macro/bugs": "kill/mobs", "macro/collect": "collect/auto",
@@ -436,7 +436,7 @@ async function flushAll() {
   const jobs = [saveNow()];
   if (window.LuneHive && window.LuneHive.flush) jobs.push(window.LuneHive.flush());
   if (window.LuneGear && window.LuneGear.flush) jobs.push(window.LuneGear.flush());
-  for (const m of [window.LuneKill, window.LuneCollect]) if (m && m.flush) jobs.push(m.flush());
+  for (const m of [window.LuneKill, window.LuneCollect, window.LuneProgress]) if (m && m.flush) jobs.push(m.flush());
   await Promise.allSettled(jobs);
 }
 window.LuneApp.flushAll = flushAll;

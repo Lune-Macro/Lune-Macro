@@ -44,14 +44,15 @@ window.BSS = (() => {
     // fruits & treats
     i("treat", "Treat", "food"), i("sunflower-seed", "Sunflower Seed", "food"), i("strawberry", "Strawberry", "food"), i("blueberry", "Blueberry", "food"),
     i("pineapple", "Pineapple", "food"), i("moon-charm", "Moon Charm", "food"), i("bitterberry", "Bitterberry", "food"), i("neonberry", "Neonberry", "food"),
-    i("coconut", "Coconut", "food"), i("gumdrops", "Gumdrops", "food"), i("atomic-treat", "Atomic Treat", "food"),
+    i("coconut", "Coconut", "food"), i("gumdrops", "Gumdrops", "food"), i("atomic-treat", "Atomic Treat", "food"), i("star-treat", "Star Treat", "food"),
     // blender materials
     i("red-extract", "Red Extract", "craft"), i("blue-extract", "Blue Extract", "craft"), i("enzymes", "Enzymes", "craft"), i("oil", "Oil", "craft"),
     i("glue", "Glue", "craft"), i("glitter", "Glitter", "craft"), i("tropical-drink", "Tropical Drink", "craft"), i("purple-potion", "Purple Potion", "craft"),
     i("super-smoothie", "Super Smoothie", "craft"),
     // jelly & eggs
     i("royal-jelly", "Royal Jelly", "jelly"), i("star-jelly", "Star Jelly", "jelly"), i("basic-egg", "Basic Egg", "jelly"), i("silver-egg", "Silver Egg", "jelly"),
-    i("gold-egg", "Gold Egg", "jelly"), i("diamond-egg", "Diamond Egg", "jelly"), i("mythic-egg", "Mythic Egg", "jelly"),
+    i("gold-egg", "Gold Egg", "jelly"), i("diamond-egg", "Diamond Egg", "jelly"), i("mythic-egg", "Mythic Egg", "jelly"), i("star-egg", "Star Egg", "jelly"),
+    i("spirit-petal", "Spirit Petal", "jelly"),
     // waxes
     i("soft-wax", "Soft Wax", "wax"), i("hard-wax", "Hard Wax", "wax"), i("swirled-wax", "Swirled Wax", "wax"), i("caustic-wax", "Caustic Wax", "wax"), i("turpentine", "Turpentine", "wax"),
     // battle & boosts
@@ -65,7 +66,7 @@ window.BSS = (() => {
     i("ticket", "Ticket", "pass"), i("ant-pass", "Ant Pass", "pass"), i("robo-pass", "Robo Pass", "pass"),
   ];
   const itemCats = [
-    { id: "food", name: "Fruits & treats" }, { id: "craft", name: "Blender materials" }, { id: "jelly", name: "Jelly & eggs" },
+    { id: "food", name: "Fruits & treats" }, { id: "craft", name: "Blender materials" }, { id: "jelly", name: "Jelly, eggs & petals" },
     { id: "wax", name: "Waxes" }, { id: "boost", name: "Battle & boosts" }, { id: "vial", name: "Vials" }, { id: "pass", name: "Tickets & passes" },
   ];
 
