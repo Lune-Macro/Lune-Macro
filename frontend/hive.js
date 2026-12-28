@@ -258,34 +258,43 @@
     layoutHive();
     if (old !== S.zoom) { box.scrollLeft = fx * box.scrollWidth - ax; box.scrollTop = fy * box.scrollHeight - ay; }
   }
-  // each icon's background colour: the average of its edge pixels, measured once per icon
-  const iconBg = new Map();
-  let bgRedraw = 0;
-  function bgFor(url) {
-    if (iconBg.has(url)) return iconBg.get(url);
-    iconBg.set(url, "#0c0c0d");
+  // Each icon is drawn a bit smaller in the middle of its cell, and the rest of the cell continues
+  // the icon's own edges outwards (every edge pixel is stretched to the cell's border), so split or
+  // shaded backgrounds like Precise's carry on correctly. Built once per icon on a canvas.
+  const PAD = 208, ICPX = 96; // padded canvas size, and the icon's size inside it
+  const padded = new Map();
+  let padRedraw = 0;
+  function paddedFor(url) {
+    if (padded.has(url)) return padded.get(url);
+    padded.set(url, "");
     const img = new Image();
     img.onload = () => {
       try {
-        const n = 24, c = document.createElement("canvas");
-        c.width = c.height = n;
+        const c = document.createElement("canvas");
+        c.width = c.height = PAD;
         const g = c.getContext("2d", { willReadFrequently: true });
-        g.drawImage(img, 0, 0, n, n);
-        const d = g.getImageData(0, 0, n, n).data;
-        let r = 0, gr = 0, b = 0, k = 0;
-        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-          if (x > 0 && y > 0 && x < n - 1 && y < n - 1) continue; // edge pixels only
-          const i = (y * n + x) * 4;
-          if (d[i + 3] < 128) continue;
-          r += d[i]; gr += d[i + 1]; b += d[i + 2]; k++;
+        const o = (PAD - ICPX) / 2;
+        g.imageSmoothingQuality = "high";
+        g.drawImage(img, o, o, ICPX, ICPX);
+        const id = g.getImageData(0, 0, PAD, PAD), d = id.data;
+        const at = (x, y) => (y * PAD + x) * 4;
+        for (let y = 0; y < PAD; y++) {
+          const sy = Math.min(o + ICPX - 1, Math.max(o, y));
+          for (let x = 0; x < PAD; x++) {
+            if (x >= o && x < o + ICPX && y >= o && y < o + ICPX) continue;
+            const sx = Math.min(o + ICPX - 1, Math.max(o, x));
+            const i = at(x, y), j = at(sx, sy);
+            d[i] = d[j]; d[i + 1] = d[j + 1]; d[i + 2] = d[j + 2]; d[i + 3] = 255;
+          }
         }
-        if (k) iconBg.set(url, `rgb(${Math.round(r / k)},${Math.round(gr / k)},${Math.round(b / k)})`);
-      } catch (e) { /* keep the dark fallback */ }
-      clearTimeout(bgRedraw);
-      bgRedraw = setTimeout(() => renderHive(), 30);
+        g.putImageData(id, 0, 0);
+        padded.set(url, c.toDataURL("image/png"));
+      } catch (e) { /* draw the plain icon instead */ }
+      clearTimeout(padRedraw);
+      padRedraw = setTimeout(() => renderHive(), 30);
     };
     img.src = url;
-    return iconBg.get(url);
+    return "";
   }
 
   function renderHive(pop) {
@@ -294,10 +303,8 @@
     const svg = $("hv-svg");
     svg.setAttribute("viewBox", `-6 -6 ${W + 12} ${H + 12}`);
     const outer = hexPts(R * 0.95, rot), inner = hexPts(R * 0.8, rot);
-    // the whole bee icon sits a bit smaller inside the comb cell, and the cell is filled with the
-    // icon's own background colour so the two blend
     const IC = 60, ICY = -34; // icon size and top, in cell units (R = 50)
-    let html = `<defs><clipPath id="hv-clip"><rect x="${-IC / 2}" y="${ICY}" width="${IC}" height="${IC}"/></clipPath></defs>`;
+    let html = `<defs><clipPath id="hv-clip"><rect x="${-IC / 2}" y="${ICY}" width="${IC}" height="${IC}"/></clipPath><clipPath id="hv-hex"><polygon points="${outer}"/></clipPath></defs>`;
     S.hive.slots.forEach((s, i) => {
       if (i >= size()) return;
       const [x, y] = cellPos(i);
@@ -308,7 +315,9 @@
       html += `<polygon class="hx" points="${outer}"/>`;
       if (!s.bee) html += `<text class="num">${i + 1}</text><text class="plus">+</text>`;
       else {
-        html += ic ? `<polygon class="bg" points="${outer}" style="fill:${bgFor(ic)}"/><image href="${esc(ic)}" x="${-IC / 2}" y="${ICY}" width="${IC}" height="${IC}" clip-path="url(#hv-clip)" preserveAspectRatio="xMidYMid slice"/>`
+        const pad = ic ? paddedFor(ic) : "", PW = IC * PAD / ICPX;
+        html += ic ? (pad ? `<image href="${pad}" x="${-PW / 2}" y="${ICY + IC / 2 - PW / 2}" width="${PW}" height="${PW}" clip-path="url(#hv-hex)"/>`
+          : `<polygon class="bg" points="${outer}"/><image href="${esc(ic)}" x="${-IC / 2}" y="${ICY}" width="${IC}" height="${IC}" clip-path="url(#hv-clip)"/>`)
           : `<polygon class="na" points="${inner}"/><text class="ini">${initials(s.bee)}</text>`;
         html += `<g class="lv"><rect x="-15" y="21" width="30" height="16" rx="8"/><text y="32.5">${s.level || 1}</text></g>`;
         if (s.mutation) html += `<circle class="mut" cx="27" cy="-24" r="6"><title>${esc(s.mutation)}</title></circle>`;
