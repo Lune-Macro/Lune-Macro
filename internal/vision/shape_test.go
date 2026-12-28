@@ -14,7 +14,8 @@ func TestShapesFindThemselves(t *testing.T) {
 		name string
 		kind Kind
 		bg   color.RGBA
-	}{{"pollenlabel", DarkText, color.RGBA{240, 240, 235, 255}}, {"collectpollen", LightText, color.RGBA{100, 150, 250, 255}}} {
+	}{{"pollenlabel", DarkText, color.RGBA{240, 240, 235, 255}}, {"collectpollen", LightText, color.RGBA{100, 150, 250, 255}},
+		{"tomakehoney", LightText, color.RGBA{100, 150, 250, 255}}, {"flowerfields", LightText, color.RGBA{100, 150, 250, 255}}} {
 		f, _ := screenFS.Open("screens/" + c.name + ".png")
 		src, err := decodePNG(f)
 		f.Close()

@@ -96,10 +96,16 @@ func (b *bot) readPack() int {
 	return b.packPct
 }
 
-// collectPollen spots the "To Make Honey, Collect Pollen" banner by its text shape.
+// collectPollen spots the "To Make Honey, Collect Pollen / From Flower Fields" banner by the shape of
+// any of its phrases, so a half-covered or clipped banner still counts.
 func (b *bot) collectPollen() bool {
-	_, _, ok := vision.FindShape(b.grab(b.e.Rect.W/2-230, b.offY+30, 460, 110), vision.LoadShape("collectpollen", vision.LightText), 0.85)
-	return ok
+	img := b.grab(b.e.Rect.W/2-230, b.offY+30, 460, 110)
+	for _, name := range []string{"collectpollen", "tomakehoney", "flowerfields"} {
+		if _, _, ok := vision.FindShape(img, vision.LoadShape(name, vision.LightText), 0.85); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // banner reports whether an E-prompt banner is showing under the honey/pollen bar.
