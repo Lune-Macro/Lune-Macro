@@ -386,13 +386,25 @@ func (b *bot) setHiveCamera(rotations int) (bool, error) {
 	need := w * w / 3200
 	down := false
 	tries := 8 / rotations * 2
+	best, bestWhich := 0, ""
+	var bestImg *image.RGBA
+	defer func() {
+		if best < need && bestImg != nil {
+			path := saveDebug("hive-not-found", b.grab(0, 0, w, h))
+			b.e.Log("warn", fmt.Sprintf("Hive colours: best %d of %d needed (%s). Saved what Lune saw to %s", best, need, orNone(bestWhich), path))
+		}
+	}()
 	for i := 1; i <= tries; i++ {
 		if err := b.sleep(time.Duration(250+b.cfg.Settings.KeyDelayMs) * time.Millisecond); err != nil {
 			return false, err
 		}
 		img := b.grab(0, 3*h/4, w, h/4)
+		if c, which := colourScore(img, "hive.", 4, need); c > best || bestImg == nil {
+			best, bestWhich, bestImg = c, which, img
+		}
 		for _, name := range natro.Images("hive.") {
 			if vision.Count(img, vision.MustLoad(name), image.Rectangle{}, 4, need) >= need {
+				best = need
 				if err := b.tap(kRotRight, 4); err != nil {
 					return false, err
 				}
@@ -519,6 +531,11 @@ func (b *bot) reset(convert bool) error {
 			return err
 		}
 
+		if b.atHive() {
+			b.e.Log("info", "At the hive")
+		} else {
+			b.e.Log("info", "Not at the hive yet. Looking for the spawn pad")
+		}
 		if !b.atHive() {
 			spawn, err := b.detectSpawn()
 			if err != nil {

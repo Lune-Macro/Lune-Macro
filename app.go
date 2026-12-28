@@ -513,6 +513,15 @@ func (a *App) ToolScreenshot() {
 	a.Log("info", "Saved screenshot to "+path)
 }
 
+// ToolCheckView runs every screen check the macro uses and logs what it finds.
+func (a *App) ToolCheckView() { a.eng.Diagnose() }
+
+// OpenDebugFolder opens the folder with troubleshooting screenshots.
+func (a *App) OpenDebugFolder() {
+	_ = os.MkdirAll(engine.DebugDir(), 0o755)
+	exec.Command("explorer", engine.DebugDir()).Start()
+}
+
 func (a *App) ToolTestWebhook() {
 	c := a.config()
 	if c.Webhook.URL == "" {

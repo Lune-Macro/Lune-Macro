@@ -214,15 +214,15 @@
     if (!box || !svg || !S.cat || !box.clientWidth) return;
     const cw = box.clientWidth - 28, ch = box.clientHeight - 28, [W, H] = dims();
     const fitV = Math.min(cw / (W + 12), ch / (H + 12)), fitH = Math.min(cw / (H + 12), ch / (W + 12));
-    const pref = (typeof cfg !== "undefined" && cfg && cfg.settings.hive_orient) || "auto";
-    const orient = pref === "auto" ? (fitH > fitV * 1.08 ? "horizontal" : "vertical") : pref;
+    const pref = (typeof cfg !== "undefined" && cfg && cfg.settings.hive_orient) === "horizontal" ? "horizontal" : "vertical"; // upright like the game unless you pick sideways
+    const orient = pref;
     const fit = orient === "horizontal" ? fitH : fitV;
     if (orient !== S.orient) { S.orient = orient; renderHive(); }
     const [vw, vh] = orient === "horizontal" ? [H + 12, W + 12] : [W + 12, H + 12];
     svg.style.width = Math.floor(vw * fit * S.zoom) + "px";
     svg.style.height = Math.floor(vh * fit * S.zoom) + "px";
     $("hv-zoom-v").textContent = Math.round(S.zoom * 100) + "%";
-    $("hv-zoom-o").title = "Layout: " + (pref === "auto" ? "automatic (" + orient + ")" : orient) + " — click to change";
+    $("hv-zoom-o").title = "Layout: " + (orient === "vertical" ? "upright" : "sideways") + " — click to change";
     $("hv-zoom-o").dataset.o = orient;
   }
   function setZoom(z, anchor) {
@@ -592,9 +592,8 @@
     $("hv-zoom-v").onclick = () => setZoom(1);
     $("hv-zoom-o").onclick = () => {
       if (typeof cfg === "undefined" || !cfg) return;
-      const order = ["auto", "vertical", "horizontal"];
-      cfg.settings.hive_orient = order[(order.indexOf(cfg.settings.hive_orient || "auto") + 1) % 3];
-      save(); layoutHive(); toast("Hive layout: " + (cfg.settings.hive_orient === "auto" ? "automatic" : cfg.settings.hive_orient));
+      cfg.settings.hive_orient = cfg.settings.hive_orient === "horizontal" ? "vertical" : "horizontal";
+      save(); layoutHive(); toast("Hive layout: " + (cfg.settings.hive_orient === "vertical" ? "upright" : "sideways"));
     };
     // bee list: shown by default; on small windows / big interface sizes it starts hidden to give the hive room
     $("hv-list-t").onclick = () => { $("hv-body").classList.toggle(document.body.classList.contains("w-tiny") ? "showlist" : "nolist"); layoutHive(); };

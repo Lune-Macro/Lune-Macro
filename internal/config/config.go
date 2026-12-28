@@ -88,7 +88,7 @@ type Config struct {
 		KeyDelayMs int     `json:"key_delay_ms"`
 		Accent     string  `json:"accent"`
 		UIScale    int     `json:"ui_scale"`    // interface size in percent (90-175)
-		HiveOrient string  `json:"hive_orient"` // auto | vertical | horizontal
+		HiveOrient string  `json:"hive_orient"` // vertical (upright, like the game) | horizontal
 		LastTab    string  `json:"last_tab"`    // reopen where you left off, e.g. "hive/builder"
 		LogLimit   int     `json:"log_limit"`   // lines kept in the in-app log
 		AutoBackup bool    `json:"auto_backup"` // daily backup of settings, hives, gear, themes
@@ -136,7 +136,7 @@ func Defaults() Config {
 	c.Collect.ShrineItem, c.Collect.ShrineAmount = "Treat", 15000
 	c.Webhook.EveryMin, c.Webhook.Screenshots, c.Webhook.QuestPings = 5, true, true
 	c.Settings.HiveSlot, c.Settings.MoveSpeed, c.Settings.KeyDelayMs, c.Settings.Accent = 1, 28, 20, "#F7A52F"
-	c.Settings.UIScale, c.Settings.HiveOrient, c.Settings.LogLimit, c.Settings.AutoBackup, c.Settings.ReopenLast = 100, "auto", 1000, true, true
+	c.Settings.UIScale, c.Settings.HiveOrient, c.Settings.LogLimit, c.Settings.AutoBackup, c.Settings.ReopenLast = 100, "vertical", 1000, true, true
 	c.Settings.WinSize, c.Settings.OnTop = "compact", false
 	c.Hotkeys.Start, c.Hotkeys.Pause, c.Hotkeys.Stop = "F1", "F2", "F3"
 	return c
@@ -187,8 +187,8 @@ func Sanitize(c Config) Config {
 		c.Settings.UIScale = 100
 	}
 	c.Settings.UIScale = min(max(c.Settings.UIScale, 90), 175)
-	if c.Settings.HiveOrient != "vertical" && c.Settings.HiveOrient != "horizontal" {
-		c.Settings.HiveOrient = "auto"
+	if c.Settings.HiveOrient != "horizontal" { // "auto" used to turn it sideways in small windows
+		c.Settings.HiveOrient = "vertical"
 	}
 	if c.Settings.LogLimit == 0 {
 		c.Settings.LogLimit = d.Settings.LogLimit
