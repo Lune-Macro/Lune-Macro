@@ -25,7 +25,7 @@
     </nav>
     <span class="rail-sep"></span>
     <a class="rail-foot" href="https://discord.gg/P6Z3xewhE6" target="_blank" title="Discord"><svg viewBox="0 0 24 24"><path d="M8 17c-2 0-4-1-5-2 0-4 1-8 3-10 1-.5 2-1 3-1l1 1.5h4L15 4c1 0 2 .5 3 1 2 2 3 6 3 10-1 1-3 2-5 2l-1-2"/><circle cx="9" cy="11.5" r="1.2"/><circle cx="15" cy="11.5" r="1.2"/></svg></a>
-    <span class="ver" id="ver">v0.10.1</span>
+    <span class="ver" id="ver">v0.10.2</span>
   </aside>
 
   <div class="main">
@@ -195,7 +195,6 @@
         <div class="list">
           <div class="row"><div class="grow"><b>Travel</b><span>Cannon is faster for far fields but needs the red cannon unlocked.</span></div><select data-path="gather.travel"><option value="walk">Walk</option><option value="cannon">Cannon</option></select></div>
           <div class="row"><div class="grow"><b>Return to hive</b><span>How Lune gets back to make honey. If walking back keeps missing your hive, use Reset.</span></div><select data-path="gather.return"><option value="walk">Walk</option><option value="reset">Reset</option></select></div>
-          <div class="row"><div class="grow"><b>Sprinkler</b><span>Which sprinkler you own. Put it in hotbar slot 1.</span></div><select data-path="gather.sprinkler_type"><option value="none">None</option><option value="basic">Basic</option><option value="silver">Silver</option><option value="golden">Golden</option><option value="diamond">Diamond</option><option value="supreme">Supreme Saturator</option></select></div>
           <div class="row"><div class="grow"><b>Sprinkler spot</b><span>Field default uses each field's usual spot.</span></div><select data-path="gather.sprinkler"><option value="default">Field default</option><option value="center">Center</option><option value="upper">Top</option><option value="lower">Bottom</option><option value="left">Left</option><option value="right">Right</option><option value="upper left">Top left</option><option value="upper right">Top right</option><option value="lower left">Bottom left</option><option value="lower right">Bottom right</option></select></div>
           <div class="row"><div class="grow"><b>Bees in your hive</b><span>With fewer than 25, Lune walks instead of using the glider on the way back.</span></div><input type="number" min="1" max="50" data-path="gather.hive_bees" data-type="int"></div>
         </div>
@@ -365,6 +364,7 @@
           <div class="row"><div class="grow"><b>Hive slot</b><span>Which hive you own. 1 is the one closest to the red cannon.</span></div><input type="number" min="1" max="6" data-path="settings.hive_slot" data-type="int"></div>
           <div class="row"><div class="grow"><b>Move speed</b><span>Your exact movement speed from the game's stats, with no haste or other buffs (e.g. 33.35). Every walk is timed from this.</span></div><input type="number" min="10" max="100" step="any" inputmode="decimal" data-path="settings.move_speed" data-type="num"></div>
           <div class="row"><div class="grow"><b>Key delay</b><span>Extra pause between key presses, in milliseconds. Raise it if Roblox misses keys.</span></div><input type="number" min="0" max="500" data-path="settings.key_delay_ms" data-type="int"></div>
+          <div class="row"><div class="grow"><b>Sprinkler</b><span>The best sprinkler you own. Lune places it at every field, so put it in hotbar slot 1. Silver, Golden and Diamond sprinklers are placed as 2, 3 and 4.</span></div><select data-path="gather.sprinkler_type"><option value="none">None</option><option value="basic">Basic</option><option value="silver">Silver</option><option value="golden">Golden</option><option value="diamond">Diamond</option><option value="supreme">Supreme Saturator</option></select></div>
         </div>
         <div class="row-actions"><button class="btn" data-reset="game">Reset game settings</button></div>
       </section>

@@ -221,7 +221,7 @@
 
   // ---------- resets ----------
   const RESET = {
-    game: (d) => { for (const k of ["hive_slot", "move_speed", "key_delay_ms"]) cfg().settings[k] = d.settings[k]; },
+    game: (d) => { for (const k of ["hive_slot", "move_speed", "key_delay_ms"]) cfg().settings[k] = d.settings[k]; cfg().gather.sprinkler_type = d.gather.sprinkler_type; },
     webhook: (d) => { cfg().webhook = d.webhook; },
     hotkeys: (d) => { cfg().hotkeys = d.hotkeys; },
   };
