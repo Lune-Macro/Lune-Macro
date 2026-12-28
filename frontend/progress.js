@@ -1,6 +1,6 @@
-// Lune Progress page: a staged progression guide (data/progression.js) plus your own goals.
-// Everything is entered by you or read from Lune's own saved data (Collect inventory, saved hives).
-// Nothing is read from the game.
+// Lune Progress page: a staged progression companion built from data/progression.js, plus your own
+// goals. Everything is entered by you or read from Lune's own saved data (Collect inventory, saved
+// hives). Nothing is read from the game.
 (() => {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -14,25 +14,27 @@
   const fmt = (n) => Number(n || 0).toLocaleString();
   function short(n) {
     n = Number(n || 0);
-    const u = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]];
-    for (const [v, s] of u) if (n >= v) return +(n / v).toFixed(n / v >= 100 ? 0 : n / v >= 10 ? 1 : 2) + s;
+    for (const [v, s] of [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]]) if (n >= v) return +(n / v).toFixed(n / v >= 100 ? 0 : n / v >= 10 ? 1 : 2) + s;
     return fmt(n);
   }
   function parseAmount(t) { // "15M", "1.5b", "12,400,000"
     const m = String(t || "").trim().toLowerCase().replace(/,/g, "").match(/^(\d+(?:\.\d+)?)\s*([kmbt])?$/);
-    if (!m) return null;
-    return Math.round(parseFloat(m[1]) * ({ k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[m[2]] || 1));
+    return m ? Math.round(parseFloat(m[1]) * ({ k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[m[2]] || 1)) : null;
   }
 
-  // ---------- data ----------
+  // ---------- saved data ----------
   const prof = () => D.profiles.find((p) => p.id === D.active) || D.profiles[0];
-  const blankProfile = (name) => ({ id: uid("p"), name, honey: 0, done: {}, skip: {}, notes: {}, path: "both", custom: [], stage1: [], gifted: {}, collapsed: {} });
+  const blank = (name) => ({ id: uid("p"), name, honey: 0, owned: {}, obj: {}, skip: {}, notes: {}, path: "both", custom: [], gifted: {}, open: {}, sel: "" });
   function fix() {
     if (!Array.isArray(D.profiles)) D.profiles = [];
-    if (!D.profiles.length) D.profiles.push(blankProfile("My progress"));
+    if (!D.profiles.length) D.profiles.push(blank("My progress"));
     for (const p of D.profiles) {
-      for (const k of ["done", "skip", "notes", "gifted", "collapsed"]) if (!p[k] || typeof p[k] !== "object") p[k] = {};
-      for (const k of ["custom", "stage1"]) if (!Array.isArray(p[k])) p[k] = [];
+      // older saves: "done" became "owned", Stage 1 items became your goals
+      if (p.done && typeof p.done === "object") { p.owned = { ...(p.owned || {}), ...p.done }; delete p.done; }
+      if (Array.isArray(p.stage1) && p.stage1.length) { p.custom = [...(p.custom || []), ...p.stage1]; }
+      delete p.stage1; delete p.collapsed;
+      for (const k of ["owned", "obj", "skip", "notes", "gifted", "open"]) if (!p[k] || typeof p[k] !== "object") p[k] = {};
+      if (!Array.isArray(p.custom)) p.custom = [];
       if (!["both", "petal-belt", "diamond-mask"].includes(p.path)) p.path = "both";
       p.honey = Math.max(0, Number(p.honey) || 0);
     }
@@ -58,181 +60,201 @@
   const iname = (id) => (item(id) || { name: id }).name;
   const iicon = (id) => ((window.BSS_ICONS && window.BSS_ICONS.items.includes(id)) ? `icons/items/${id}.png` : "");
   const have = (id) => (C() ? C().have(id) : 0);
+  const stages = () => G().stages;
+  const stageOf = (id) => stages().find((s) => s.id === id);
 
-  // every goal the profile can work on: guide items (by stage) + your stage-1 items + your own goals
-  function guideItems() {
+  // ---------- progress maths ----------
+  const owned = (it) => !!prof().owned[it.id];
+  const skipped = (it) => !!prof().skip[it.id];
+  const offPath = (st, it) => st.choice && prof().path !== "both" && prof().path !== it.id;
+  const needsOf = (it) => ({ ...(it.mats || {}), ...(it.prep || {}) });
+  // what a stage asks for: required objectives and its equipment (Stage 4 needs only one of the two)
+  function stageCount(st) {
+    let total = 0, done = 0;
+    for (const o of st.objectives || []) if (o.req) { total++; if (prof().obj[o.id]) done++; }
+    const items = (st.buy || []).filter((it) => !skipped(it));
+    if (st.choice) { if (items.length) { total++; if (items.some(owned)) done++; } }
+    else for (const it of items) { total++; if (owned(it)) done++; }
+    return { total, done, complete: total > 0 && done === total };
+  }
+  const currentStage = () => stages().find((st) => !stageCount(st).complete) || stages()[stages().length - 1];
+  // every guide item still worth saving for, in guide order
+  function openItems() {
     const out = [];
-    for (const st of G().stages) for (const [k, it] of (st.items || []).entries()) out.push({ ...it, stage: st.id, prio: k + 1, guide: true, choice: !!st.choice });
-    for (const it of prof().stage1) out.push({ ...it, stage: "s1", guide: false });
+    for (const st of stages()) for (const it of st.buy || []) if (!owned(it) && !skipped(it) && !offPath(st, it)) out.push({ ...it, stage: st });
+    for (const it of prof().custom) if (!it.done) out.push({ ...it, stage: null, mine: true });
     return out;
   }
-  const customItems = () => prof().custom.map((it) => ({ ...it, stage: "custom", guide: false }));
-  const allItems = () => [...guideItems(), ...customItems()];
-  const isDone = (it) => !!(it.guide ? prof().done[it.id] : it.done);
-  const isSkipped = (it) => !!(it.guide && prof().skip[it.id]);
-  // the Stage 4 item you didn't pick doesn't reserve materials
-  const offPath = (it) => it.choice && prof().path !== "both" && prof().path !== it.id;
-  const counts = (it) => !isDone(it) && !isSkipped(it) && !offPath(it);
-  const needs = (it) => ({ ...(it.mats || {}), ...(it.prep || {}) });
-
-  // how close you are: every requirement (honey and each material) counts equally
   function closeness(it) {
     const parts = [];
     if (it.honey) parts.push(Math.min(1, prof().honey / it.honey));
     for (const [m, q] of Object.entries(it.mats || {})) parts.push(Math.min(1, have(m) / q));
     return parts.length ? parts.reduce((a, b) => a + b, 0) / parts.length : 1;
   }
-  function leftCount(it) {
-    let n = it.honey && prof().honey < it.honey ? 1 : 0;
-    for (const [m, q] of Object.entries(it.mats || {})) if (have(m) < q) n++;
-    return n;
-  }
+  const leftReqs = (it) => (it.honey && prof().honey < it.honey ? 1 : 0) + Object.entries(it.mats || {}).filter(([m, q]) => have(m) < q).length;
 
-  // ---------- pieces ----------
+  // ---------- small pieces ----------
   const icon = (src, cls = "") => src ? `<img class="pg-ic ${cls}" src="${esc(src)}" alt="" loading="lazy">` : `<span class="pg-ic na ${cls}"></span>`;
+  const SRC = { slide: ["Slide", "Written on screen in the video"], game: ["In game", "Shown in the game during the video"], voice: ["Narration", "Said in the video's narration (paraphrased; check the video)"] };
+  const src = (s, time) => s && SRC[s] ? `<span class="pg-src ${s}" title="${esc(SRC[s][1])}${time ? " at " + esc(time) : ""}">${SRC[s][0]}${time ? ` · ${esc(time)}` : ""}</span>` : "";
   function matChip(m, q) {
     const h = have(m), left = Math.max(0, q - h);
-    return `<span class="pg-mat ${left ? "short" : "ok"}" title="${esc(iname(m))}: need ${fmt(q)}, you have ${fmt(h)}${left ? ", " + fmt(left) + " to go" : ""}">${icon(iicon(m), "sm")}<b>${fmt(q)}</b><span>${esc(iname(m))}</span>${left ? `<em>${short(left)} to go</em>` : `<i>✓</i>`}</span>`;
+    return `<span class="pg-mat ${left ? "short" : "ok"}" title="${esc(iname(m))}: need ${fmt(q)}, you have ${fmt(h)}${left ? `, ${fmt(left)} to go` : ""}">${icon(iicon(m), "xs")}<b>${fmt(q)}</b>${esc(iname(m))}${left ? `<em>−${short(left)}</em>` : `<i>✓</i>`}</span>`;
   }
   function honeyChip(n) {
-    if (!n) return "";
+    if (!n) return `<span class="pg-honey none">—</span>`;
     const left = Math.max(0, n - prof().honey);
-    return `<span class="pg-honey ${left ? "short" : "ok"}" title="${fmt(n)} honey${left ? ", " + fmt(left) + " to go" : ""}"><b>${short(n)}</b> honey${left ? ` <em>${short(left)} to go</em>` : " <i>✓</i>"}</span>`;
+    return `<span class="pg-honey ${left ? "short" : "ok"}" title="${fmt(n)} honey${left ? `, ${fmt(left)} to go` : ""}"><b>${short(n)}</b>${left ? `<em>−${short(left)}</em>` : `<i>✓</i>`}</span>`;
   }
-  function itemCard(it, opts = {}) {
-    const done = isDone(it), skip = isSkipped(it), note = it.guide ? prof().notes[it.id] : it.note;
-    const tag = it.guide ? "" : `<span class="pg-tag you">${it.stage === "custom" ? "Your goal" : "Added by you"}</span>`;
-    const prio = it.guide && it.prio && !opts.noPrio ? `<span class="pg-prio" title="The guide's order in this stage">#${it.prio}</span>` : "";
-    const mats = Object.entries(it.mats || {}).map(([m, q]) => matChip(m, q)).join("");
-    const prep = it.prep ? `<div class="pg-prep"><span class="pg-sub">${esc(it.prepNote || "Also needed")}</span>${Object.entries(it.prep).map(([m, q]) => matChip(m, q)).join("")}</div>` : "";
-    return `<article class="pg-item ${done ? "done" : ""} ${skip ? "skipped" : ""} ${opts.cls || ""}" data-item="${esc(it.id)}" data-stage="${esc(it.stage)}">
-      <div class="pg-item-top">${icon(it.icon || (it.kind === "bee" ? "" : ""), "lg")}
-        <div class="pg-item-name"><div>${prio}<b>${esc(it.name)}</b>${tag}${opts.badge || ""}</div>
-          <div class="pg-costs">${honeyChip(it.honey)}${it.honey || mats ? "" : `<span class="pg-sub">No costs listed</span>`}</div></div>
-      </div>
-      ${mats ? `<div class="pg-mats">${mats}</div>` : ""}${prep}
-      ${note ? `<p class="pg-note">${esc(note)}</p>` : ""}
-      <div class="pg-acts">
-        <label class="pg-check"><input type="checkbox" data-a="done" ${done ? "checked" : ""}><span>${done ? "Done" : "Mark done"}</span></label>
-        ${it.guide ? `<button class="btn ghost sm" data-a="skip">${skip ? "Don't skip" : "Skip"}</button>` : `<button class="btn ghost sm" data-a="edit">Edit</button>`}
-        <button class="btn ghost sm" data-a="note">${note ? "Edit note" : "Note"}</button>
-        ${it.guide ? "" : `<button class="btn ghost sm danger" data-a="del">Delete</button>`}
-        ${opts.reorder ? `<span class="grow"></span><button class="ib" data-a="up" title="Move up">↑</button><button class="ib" data-a="down" title="Move down">↓</button>` : ""}
-      </div>
-    </article>`;
+  const bar = (done, total) => `<span class="pg-bar" title="${done} of ${total}"><i style="width:${total ? Math.round(done / total * 100) : 0}%"></i></span>`;
+
+  // collapsible section: open by default unless closed before
+  function section(stId, key, title, body, extra = "") {
+    if (!body) return "";
+    const open = prof().open[`${stId}:${key}`] !== false;
+    return `<section class="pg-sec ${open ? "" : "shut"}"><button class="pg-sec-h" data-sec="${stId}:${key}" aria-expanded="${open}"><span class="pg-caret">▾</span><b>${title}</b>${extra}</button><div class="pg-sec-b">${body}</div></section>`;
   }
 
-  function stageStats(st) {
-    const its = st.id === "s1" ? prof().stage1.map((x) => ({ ...x, guide: false })) : (st.items || []).map((x) => ({ ...x, guide: true, choice: !!st.choice }));
-    const rel = its.filter((it) => !offPath(it) && !isSkipped(it));
-    return { total: rel.length, done: rel.filter(isDone).length };
-  }
-
-  // ---------- Guide page ----------
-  function renderGuide() {
-    const p = prof();
-    $("pg-prof").innerHTML = D.profiles.map((x) => `<option value="${x.id}" ${x.id === D.active ? "selected" : ""}>${esc(x.name)}</option>`).join("");
-    if (document.activeElement !== $("pg-honey")) $("pg-honey").value = p.honey ? fmt(p.honey) : "";
-    $("pg-path").value = p.path;
-    $("pg-inv").textContent = C() && C().inventoryName() ? C().inventoryName() : "—";
-    const stages = G().stages.map((st) => {
-      const { total, done } = stageStats(st), col = !!p.collapsed[st.id];
-      const complete = total > 0 && done === total;
-      let body = st.intro ? `<p class="pg-intro">${esc(st.intro)}</p>` : "";
-      if (st.id === "s1") {
-        body += p.stage1.length ? `<div class="pg-grid">${p.stage1.map((it) => itemCard({ ...it, stage: "s1", guide: false })).join("")}</div>` : "";
-        body += `<button class="btn" data-add="s1">+ Add an item to this stage</button>`;
-      } else if (st.choice) {
-        const its = st.items.map((x, k) => ({ ...x, stage: st.id, prio: k + 1, guide: true, choice: true }));
-        const live = its.filter((x) => !isDone(x) && !isSkipped(x));
-        const best = live.length === 2 ? live.slice().sort((a, b) => closeness(b) - closeness(a))[0] : null;
-        body += `<div class="pg-choice">${its.map((x) => {
-          const pct = Math.round(closeness(x) * 100);
-          const badge = (best && best.id === x.id ? `<span class="pg-tag close">You're closer</span>` : "") + (p.path === x.id ? `<span class="pg-tag path">Your pick</span>` : "");
-          return `<div class="pg-opt ${best && best.id === x.id ? "best" : ""}">${itemCard(x, { noPrio: true, badge })}<div class="pg-meter" title="${pct}% of the requirements covered"><i style="width:${pct}%"></i></div><div class="pg-sub">${pct}% covered · ${leftCount(x)} requirement${leftCount(x) === 1 ? "" : "s"} left</div></div>`;
-        }).join("")}</div>`;
-      } else {
-        body += `<div class="pg-grid">${(st.items || []).map((x, k) => itemCard({ ...x, stage: st.id, prio: k + 1, guide: true })).join("")}</div>`;
-      }
-      if (st.swaps) body += `<div class="pg-block"><div class="pg-block-h">Recommendations <span class="pg-sub">from the guide. Suggestions, not rules.</span></div><div class="pg-swaps">${st.swaps.map((w) => `<div class="pg-swap"><div class="pg-skip">${(w.skipIcons || []).map((s) => icon(s, "sm")).join("")}<span>${esc(w.skip)}</span></div><span class="pg-arrow">→</span><div class="pg-get">${(w.getIcons || []).map((s) => icon(s, "sm")).join("")}<span>${esc(w.get)}</span></div></div>`).join("")}</div></div>`;
-      if (st.bees) body += `<div class="pg-block"><div class="pg-block-h">Bees to get <span class="pg-sub">and what they bring</span></div><div class="pg-bees">${st.bees.map((b) => `<div class="pg-bee">${icon(`bees/${b.name}.png`, "md")}<div><b>${esc(b.name)} Bee</b><span>${esc(b.role)}</span></div></div>`).join("")}</div></div>`;
-      if (st.gifted) {
-        const g = giftedStats();
-        body += `<div class="pg-block"><div class="pg-block-h">Gifted types <span class="pg-sub">${g.count} of ${st.plan.total}</span></div><div class="pg-meter big"><i style="width:${Math.min(100, (g.count / st.plan.total) * 100)}%"></i></div><button class="btn ghost sm" data-go="progress/gifted">Track gifted types</button></div>`;
-      }
-      return `<section class="pg-stage ${col ? "collapsed" : ""} ${complete ? "complete" : ""}" data-stage="${st.id}">
-        <button class="pg-stage-h" data-toggle="${st.id}" aria-expanded="${!col}">
-          <span class="pg-num">${complete ? "✓" : st.num}</span>
-          <span class="pg-title"><b>Stage ${st.num}: ${esc(st.title)}</b><span class="pg-sub">${total ? `${done} of ${total} done` : st.unverified ? "Add your own items" : ""}</span></span>
-          ${st.unverified ? `<span class="pg-tag warn">Not in the guide yet</span>` : `<span class="pg-tag guide">Guide</span>`}
-          <span class="pg-chev">▾</span>
-        </button>
-        <div class="pg-stage-b">${body}</div>
-      </section>`;
+  // ---------- rail ----------
+  function renderRail() {
+    const p = prof(), cur = currentStage(), sel = p.sel || cur.id;
+    $("pg-steps").innerHTML = stages().map((st) => {
+      const c = stageCount(st);
+      return `<li><button class="pg-step ${st.id === sel ? "sel" : ""} ${st.id === cur.id ? "cur" : ""} ${c.complete ? "done" : ""}" data-step="${st.id}">
+        <span class="pg-n">${c.complete ? "✓" : st.num}</span><span class="pg-st"><b>${esc(st.title)}</b><span>${c.done}/${c.total}${st.id === cur.id ? " · current" : ""}</span></span>${bar(c.done, c.total)}</button></li>`;
+    }).join("") + `<li><button class="pg-step mine ${sel === "mine" ? "sel" : ""}" data-step="mine"><span class="pg-n">+</span><span class="pg-st"><b>Your goals</b><span>${p.custom.filter((x) => x.done).length}/${p.custom.length}</span></span></button></li>`;
+    const next = openItems().filter((x) => !x.mine).slice(0, 5);
+    $("pg-next").innerHTML = `<div class="pg-side-h">Up next</div>` + (next.length ? next.map((it) => `<button class="pg-up" data-step="${it.stage.id}" title="Stage ${it.stage.num}: ${esc(it.stage.title)}">${icon(it.icon, "sm")}<span><b>${esc(it.name)}</b><span>${it.honey ? short(it.honey) : ""}${leftReqs(it) ? ` · ${leftReqs(it)} left` : " · ready"}</span></span></button>`).join("") : `<p class="pg-dim">Everything in the guide is done.</p>`);
+    $("pg-save").innerHTML = `<div class="pg-side-h">Save these <span class="pg-dim">from the video</span></div>` + G().saveList.map((x) => {
+      const h = have(x.id), pct = Math.min(100, Math.round(h / x.n * 100));
+      return `<div class="pg-sv" title="${esc(iname(x.id))}: ${esc(x.for)}. You have ${fmt(h)} of ${fmt(x.n)}">${icon(iicon(x.id), "xs")}<span>${esc(iname(x.id))}</span><b>${short(h)}/${short(x.n)}</b><span class="pg-bar sm"><i style="width:${pct}%"></i></span></div>`;
     }).join("");
-    $("pg-stages").innerHTML = stages;
-    // your goals
-    const cust = p.custom;
-    $("pg-custom").innerHTML = cust.length ? `<div class="pg-grid">${cust.map((it) => itemCard({ ...it, stage: "custom", guide: false }, { reorder: true })).join("")}</div>`
-      : `<p class="pg-sub">Nothing yet. Add anything you're saving for that isn't in the guide.</p>`;
-    wireCards($("pg-view"));
-    const all = allItems().filter((x) => !offPath(x) && !isSkipped(x));
-    $("pg-overall").textContent = `${all.filter(isDone).length} of ${all.length} done`;
   }
 
-  function findItem(stage, id) {
-    if (stage === "custom") return prof().custom.find((x) => x.id === id);
-    if (stage === "s1") return prof().stage1.find((x) => x.id === id);
-    return guideItems().find((x) => x.id === id && x.guide);
+  // ---------- stage detail ----------
+  function equipRow(st, it) {
+    const o = owned(it), sk = skipped(it), note = prof().notes[it.id];
+    const mats = Object.entries(it.mats || {}).map(([m, q]) => matChip(m, q)).join("");
+    return `<div class="pg-eq ${o ? "own" : ""} ${sk ? "skip" : ""}" data-item="${esc(it.id)}">
+      <label class="pg-ck" title="${o ? "You have it" : "Mark as owned"}"><input type="checkbox" data-a="own" ${o ? "checked" : ""}></label>
+      ${icon(it.icon, "md")}
+      <div class="pg-eq-name"><b>${esc(it.name)}</b><span>${it.tier ? `<span class="pg-tier">${esc(it.tier)}</span>` : it.order ? `<span class="pg-tier">#${it.order}</span>` : ""}${sk ? `<span class="pg-tier">Skipped</span>` : ""}${it.why ? `<span class="pg-why">${esc(it.why)}</span>` : ""}</span>${note ? `<span class="pg-note">${esc(note)}</span>` : ""}</div>
+      <div class="pg-eq-cost">${honeyChip(it.honey)}</div>
+      <div class="pg-eq-mats">${mats}${it.matsText ? `<span class="pg-mtext">${esc(it.matsText)}</span>` : ""}${!mats && !it.matsText ? `<span class="pg-dim">No materials</span>` : ""}</div>
+      <button class="ib pg-more" data-a="more" title="More">⋯</button>
+    </div>`;
+  }
+  function choiceCard(st, it, best) {
+    const pct = Math.round(closeness(it) * 100), o = owned(it);
+    return `<div class="pg-opt ${best ? "best" : ""} ${o ? "own" : ""}" data-item="${esc(it.id)}">
+      <div class="pg-opt-top">${icon(it.icon, "lg")}<div class="pg-opt-name"><b>${esc(it.name)}</b><span>${honeyChip(it.honey)}${best ? `<span class="pg-tag close">Closer</span>` : ""}${prof().path === it.id ? `<span class="pg-tag">Your pick</span>` : ""}</span></div>
+        <label class="pg-ck" title="Mark as owned"><input type="checkbox" data-a="own" ${o ? "checked" : ""}></label></div>
+      <div class="pg-eq-mats">${Object.entries(it.mats).map(([m, q]) => matChip(m, q)).join("")}</div>
+      <div class="pg-opt-foot">${bar(pct, 100)}<span class="pg-dim">${pct}% · ${leftReqs(it)} left</span><button class="ib pg-more" data-a="more" title="More">⋯</button></div>
+    </div>`;
+  }
+  function stageMaterials(st) {
+    const need = {};
+    for (const it of st.buy || []) if (!owned(it) && !skipped(it) && !offPath(st, it)) for (const [m, q] of Object.entries(needsOf(it))) need[m] = (need[m] || 0) + q;
+    const rows = Object.entries(need);
+    if (!rows.length) return "";
+    return `<div class="pg-mgrid">${rows.map(([m, q]) => {
+      const h = have(m), left = Math.max(0, q - h);
+      return `<div class="pg-mrow ${left ? "short" : "ok"}">${icon(iicon(m), "xs")}<span>${esc(iname(m))}</span><span class="pg-num">${fmt(Math.min(h, q))}/${fmt(q)}</span>${bar(Math.min(h, q), q)}<span class="pg-left">${left ? short(left) + " to go" : "✓"}</span></div>`;
+    }).join("")}</div>`;
+  }
+  function renderDetail() {
+    const p = prof(), sel = p.sel || currentStage().id;
+    if (sel === "mine") return renderMine();
+    const st = stageOf(sel) || currentStage(), c = stageCount(st), cur = currentStage().id === st.id;
+    let h = `<header class="pg-head"><div class="pg-head-l"><div class="pg-kick">Stage ${st.num}${cur ? ` <span class="pg-tag cur">Current</span>` : ""}${c.complete ? ` <span class="pg-tag ok">Done</span>` : ""}</div><h2>${esc(st.title)}</h2><p>${esc(st.short)}</p></div>
+      <div class="pg-head-r"><span class="pg-big">${c.done}<span>/${c.total}</span></span>${bar(c.done, c.total)}${st.time ? `<span class="pg-dim">Video from ${esc(st.time)}</span>` : ""}</div></header>`;
+    if (st.noStage7) h += `<p class="pg-info">The video has no Stage 7 slide; it goes from Stage 6 straight to Stage 8.</p>`;
+    const objs = (st.objectives || []).map((o) => `<label class="pg-obj ${p.obj[o.id] ? "done" : ""}"><input type="checkbox" data-obj="${o.id}" ${p.obj[o.id] ? "checked" : ""}><span class="pg-obj-t">${esc(o.text)}${o.note ? `<span class="pg-dim"> · ${esc(o.note)}</span>` : ""}</span>${o.honey ? honeyChip(o.honey) : ""}<span class="pg-req ${o.req ? "req" : "opt"}">${o.req ? "Required" : "Optional"}</span>${src(o.src, o.time)}</label>`).join("");
+    h += section(st.id, "obj", "Checklist", objs, `<span class="pg-dim">${(st.objectives || []).filter((o) => p.obj[o.id]).length}/${(st.objectives || []).length}</span>`);
+    if (st.choice) {
+      const live = st.buy.filter((x) => !owned(x) && !skipped(x));
+      const best = live.length === 2 ? live.slice().sort((a, b) => closeness(b) - closeness(a))[0] : null;
+      h += section(st.id, "eq", "Pick one", `<div class="pg-choice">${st.buy.map((it) => choiceCard(st, it, best && best.id === it.id)).join("")}</div><p class="pg-dim pg-pad">"Closer" is the one your honey and inventory cover more of. ${src("slide", st.time)}</p>`);
+    } else if ((st.buy || []).length) {
+      h += section(st.id, "eq", "Equipment", `<div class="pg-eqs">${st.buy.map((it) => equipRow(st, it)).join("")}</div>`, `<span class="pg-dim">${st.buy.filter(owned).length}/${st.buy.length} owned</span>${src("slide", st.time)}`);
+    }
+    h += section(st.id, "mats", "Materials still needed", stageMaterials(st), `<span class="pg-dim">for this stage, against your inventory</span>`);
+    if (st.saveList) h += section(st.id, "save", "Save these instead of spending", `<div class="pg-mgrid">${G().saveList.map((x) => { const hv = have(x.id), left = Math.max(0, x.n - hv); return `<div class="pg-mrow wide ${left ? "short" : "ok"}">${icon(iicon(x.id), "xs")}<span>${esc(iname(x.id))}</span><span class="pg-num">${fmt(Math.min(hv, x.n))}/${fmt(x.n)}</span><span class="pg-for">${esc(x.for)}</span><span class="pg-left">${left ? short(left) + " to go" : "✓"}</span></div>`; }).join("")}</div>`, `<span class="pg-dim">for every upgrade up to Stage 6</span>${src("slide", "7:52")}`);
+    if (st.hive) h += section(st.id, "hive", "Hive", `<div class="pg-bees">${st.hive.map((b) => `<div class="pg-bee">${icon(`bees/${b.bee}.png`, "sm")}<span><b>${esc(b.bee)} Bee</b><span>${esc(b.role)}</span></span></div>`).join("")}</div>`, src(st.hive[0].src));
+    if (st.gifted) {
+      const g = giftedStats();
+      h += section(st.id, "gift", "Gifted types", `<div class="pg-gline"><span class="pg-big">${g.count}<span>/40</span></span>${bar(g.count, 40)}<span class="pg-dim">${g.low}/29 up to Legendary · Star Eggs ${fmt(have("star-egg"))}/2 · Star Treats ${fmt(have("star-treat"))}/9</span><button class="btn ghost sm" data-go="progress/gifted">Track gifted types</button></div>`);
+    }
+    if (st.swaps) h += section(st.id, "swap", "Skip this, get that", `<div class="pg-swaps">${st.swaps.map((w) => `<div class="pg-swap"><span class="pg-skipw">${(w.skipIcons || []).map((s) => icon(s, "xs")).join("")}<s>${esc(w.skip)}</s>${w.skipNote ? `<span class="pg-dim">${esc(w.skipNote)}</span>` : ""}</span><span class="pg-arrow">→</span><span class="pg-getw">${(w.getIcons || []).map((s) => icon(s, "xs")).join("")}<b>${esc(w.get)}</b>${w.getNote ? `<span class="pg-dim">${esc(w.getNote)}</span>` : ""}</span></div>`).join("")}</div>`, `<span class="pg-dim">recommendations, not rules</span>${src("slide", "3:52")}`);
+    if (st.unlocks) h += section(st.id, "unl", "Quests and unlocks", `<div class="pg-list">${st.unlocks.map((u) => `<div class="pg-li">${icon(u.icon, "xs")}<span>${esc(u.text)}</span>${src(u.src, u.time)}</div>`).join("")}</div>`);
+    const notes = [...(st.warnings || []).map((t) => ({ ...t, warn: true })), ...(st.tips || [])];
+    if (notes.length) h += section(st.id, "tips", "Tips and warnings", `<div class="pg-list">${notes.map((t) => `<div class="pg-li ${t.warn ? "warn" : "tip"}"><span class="pg-dot">${t.warn ? "!" : "i"}</span><span>${esc(t.text)}</span>${src(t.src, t.time)}</div>`).join("")}</div>`);
+    if (st.unclear) h += section(st.id, "unc", "Not covered here", `<div class="pg-list">${st.unclear.map((t) => `<div class="pg-li"><span class="pg-dot">?</span><span>${esc(t)}</span></div>`).join("")}</div>`);
+    $("pg-detail").innerHTML = h;
+    wireDetail(st);
   }
 
-  function wireCards(root) {
-    root.querySelectorAll("[data-toggle]").forEach((b) => (b.onclick = () => { const id = b.dataset.toggle; prof().collapsed[id] = !prof().collapsed[id]; save(); renderGuide(); }));
-    root.querySelectorAll("[data-add]").forEach((b) => (b.onclick = () => editor(null, b.dataset.add)));
+  function renderMine() {
+    const p = prof();
+    const rows = p.custom.map((it, k) => {
+      const mats = Object.entries(it.mats || {}).map(([m, q]) => matChip(m, q)).join("");
+      return `<div class="pg-eq ${it.done ? "own" : ""}" data-mine="${esc(it.id)}">
+        <label class="pg-ck"><input type="checkbox" data-a="done" ${it.done ? "checked" : ""}></label>${icon("", "md")}
+        <div class="pg-eq-name"><b>${esc(it.name)}</b><span><span class="pg-tag you">Your goal</span></span>${it.note ? `<span class="pg-note">${esc(it.note)}</span>` : ""}</div>
+        <div class="pg-eq-cost">${honeyChip(it.honey)}</div><div class="pg-eq-mats">${mats || `<span class="pg-dim">No materials</span>`}</div>
+        <span class="pg-ord"><button class="ib" data-a="up" title="Move up" ${k ? "" : "disabled"}>↑</button><button class="ib" data-a="down" title="Move down" ${k < p.custom.length - 1 ? "" : "disabled"}>↓</button></span>
+        <button class="ib pg-more" data-a="more" title="More">⋯</button></div>`;
+    }).join("");
+    $("pg-detail").innerHTML = `<header class="pg-head"><div class="pg-head-l"><div class="pg-kick">Not from the guide</div><h2>Your goals</h2><p>Anything you're saving for that the guide doesn't cover. These count on the Materials page too.</p></div><div class="pg-head-r"><button class="btn sm" id="pg-add-goal">+ Add goal</button></div></header>
+      ${rows ? `<div class="pg-eqs mine">${rows}</div>` : `<p class="pg-dim pg-pad">No goals yet.</p>`}`;
+    $("pg-add-goal").onclick = () => editor(null);
+    $("pg-detail").querySelectorAll("[data-mine]").forEach((row) => {
+      const it = p.custom.find((x) => x.id === row.dataset.mine);
+      row.querySelector('[data-a="done"]').onchange = (e) => { it.done = e.target.checked; save(); rerender(); if (it.done) offerSpend(it); };
+      row.querySelector('[data-a="up"]').onclick = () => move(it, -1);
+      row.querySelector('[data-a="down"]').onclick = () => move(it, 1);
+      row.querySelector('[data-a="more"]').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); UI().menu(r.left - 120, r.bottom + 4, [
+        { label: "Edit…", act: () => editor(it) },
+        { label: it.note ? "Edit note…" : "Add note…", act: () => noteFor(it.name, it.note || "", (v) => (it.note = v)) },
+        { sep: true }, { label: "Delete", danger: true, act: async () => { if (await UI().ask({ title: `Delete “${it.name}”?`, ok: "Delete", danger: true })) { p.custom.splice(p.custom.indexOf(it), 1); save(); rerender(); } } },
+      ]); };
+    });
+  }
+  function move(it, d) { const l = prof().custom, k = l.indexOf(it), j = k + d; if (j < 0 || j >= l.length) return; [l[k], l[j]] = [l[j], l[k]]; save(); rerender(); }
+
+  async function noteFor(name, cur, set) {
+    const v = await UI().ask({ title: `Note for ${name}`, value: cur, ok: "Save note" });
+    if (v === null) return;
+    set(v.trim().slice(0, 200)); save(); rerender();
+  }
+
+  function wireDetail(st) {
+    const root = $("pg-detail"), p = prof();
+    root.querySelectorAll("[data-sec]").forEach((b) => (b.onclick = () => { const k = b.dataset.sec; p.open[k] = p.open[k] === false; save(); renderDetail(); }));
+    root.querySelectorAll("[data-obj]").forEach((cb) => (cb.onchange = () => { if (cb.checked) p.obj[cb.dataset.obj] = true; else delete p.obj[cb.dataset.obj]; save(); rerender(); }));
     root.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { const [t, s] = b.dataset.go.split("/"); window.LuneApp.showTab(t, s); }));
-    root.querySelectorAll(".pg-item").forEach((card) => {
-      const stage = card.dataset.stage, id = card.dataset.item, it = findItem(stage, id);
+    root.querySelectorAll("[data-item]").forEach((row) => {
+      const it = (st.buy || []).find((x) => x.id === row.dataset.item);
       if (!it) return;
-      const guide = stage !== "custom" && stage !== "s1";
-      card.querySelectorAll("[data-a]").forEach((el) => {
-        const a = el.dataset.a;
-        const run = async () => {
-          const p = prof();
-          if (a === "done") {
-            const now = el.checked;
-            if (guide) { if (now) p.done[id] = true; else delete p.done[id]; } else it.done = now;
-            save(); rerender();
-            if (now) offerSpend({ ...it, guide });
-          } else if (a === "skip") { if (p.skip[id]) delete p.skip[id]; else p.skip[id] = true; save(); rerender(); }
-          else if (a === "note") {
-            const cur = guide ? p.notes[id] || "" : it.note || "";
-            const v = await UI().ask({ title: `Note for ${it.name}`, value: cur, ok: "Save note" });
-            if (v === null) return;
-            if (guide) { if (v.trim()) p.notes[id] = v.trim().slice(0, 200); else delete p.notes[id]; } else it.note = v.trim().slice(0, 200);
-            save(); rerender();
-          } else if (a === "edit") editor(it, stage);
-          else if (a === "del") {
-            if (!(await UI().ask({ title: `Delete “${it.name}”?`, ok: "Delete", danger: true }))) return;
-            const list = stage === "custom" ? p.custom : p.stage1;
-            list.splice(list.indexOf(it), 1); save(); rerender();
-          } else if (a === "up" || a === "down") {
-            const list = p.custom, k = list.indexOf(it), j = a === "up" ? k - 1 : k + 1;
-            if (j < 0 || j >= list.length) return;
-            [list[k], list[j]] = [list[j], list[k]]; save(); rerender();
-          }
-        };
-        if (el.tagName === "INPUT") el.onchange = run; else el.onclick = run;
-      });
+      const own = row.querySelector('[data-a="own"]');
+      if (own) own.onchange = () => { if (own.checked) p.owned[it.id] = true; else delete p.owned[it.id]; save(); rerender(); if (own.checked) offerSpend(it); };
+      const more = row.querySelector('[data-a="more"]');
+      if (more) more.onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); UI().menu(r.left - 120, r.bottom + 4, [
+        { label: p.skip[it.id] ? "Don't skip" : "Skip (not for me)", act: () => { if (p.skip[it.id]) delete p.skip[it.id]; else p.skip[it.id] = true; save(); rerender(); } },
+        { label: p.notes[it.id] ? "Edit note…" : "Add note…", act: () => noteFor(it.name, p.notes[it.id] || "", (v) => { if (v) p.notes[it.id] = v; else delete p.notes[it.id]; }) },
+        st.choice ? { label: p.path === it.id ? "Keep both open" : `Go for ${it.name} first`, act: () => { p.path = p.path === it.id ? "both" : it.id; save(); rerender(); } } : null,
+      ]); };
     });
   }
 
-  // after marking something done, offer to take its materials out of the Collect inventory
+  // after marking something owned, offer to take what it cost out of your numbers
   function offerSpend(it) {
     const mats = Object.entries(it.mats || {}).filter(([m, q]) => have(m) > 0 && q > 0);
     const honey = it.honey && prof().honey > 0;
-    if (!mats.length && !honey) return;
-    const m = UI().modal(`<b class="hv-dt">${esc(it.name)} done</b><p>Take what it cost out of your numbers?</p>
-      <ul class="pg-spend">${honey ? `<li>${short(it.honey)} honey</li>` : ""}${mats.map(([k, q]) => `<li>${fmt(Math.min(q, have(k)))} ${esc(iname(k))}</li>`).join("")}</ul>
+    if (!C() || (!mats.length && !honey)) return;
+    const m = UI().modal(`<b class="hv-dt">${esc(it.name)}</b><p>Take what it cost out of your numbers?</p>
+      <ul class="pg-spend">${honey ? `<li>${short(Math.min(it.honey, prof().honey))} honey</li>` : ""}${mats.map(([k, q]) => `<li>${fmt(Math.min(q, have(k)))} ${esc(iname(k))}</li>`).join("")}</ul>
       <div class="hv-acts"><button class="btn" id="sp-no">Keep my numbers</button><button class="btn primary" id="sp-ok">Take them out</button></div>`);
     m.querySelector("#sp-no").onclick = () => m.close();
     m.querySelector("#sp-ok").onclick = () => {
@@ -242,12 +264,12 @@
     };
   }
 
-  function editor(it, stage) {
+  function editor(it) {
     const isNew = !it;
     const x = it ? JSON.parse(JSON.stringify(it)) : { id: uid("u"), name: "", honey: 0, mats: {}, note: "", done: false };
     const rows = Object.entries(x.mats || {}).map(([item, qty]) => ({ item, qty }));
     const opts = (v) => B().itemCats.map((c) => `<optgroup label="${esc(c.name)}">${B().items.filter((y) => y.cat === c.id).map((y) => `<option value="${y.id}" ${y.id === v ? "selected" : ""}>${esc(y.name)}</option>`).join("")}</optgroup>`).join("");
-    const m = UI().modal(`<b class="hv-dt">${isNew ? (stage === "s1" ? "Add to Stage 1" : "New goal") : "Edit " + esc(x.name)}</b>
+    const m = UI().modal(`<b class="hv-dt">${isNew ? "New goal" : "Edit " + esc(x.name)}</b>
       <input type="text" id="pe-name" maxlength="60" placeholder="Name, e.g. Gummy Mask" value="${esc(x.name)}">
       <label class="pe-l">Honey <input type="text" id="pe-honey" placeholder="e.g. 15M or 2.5B" value="${x.honey ? short(x.honey) : ""}"></label>
       <div class="label">Materials</div><div id="pe-rows" class="ge-rows"></div><button class="gd-add" id="pe-add">+ Add material</button>
@@ -272,87 +294,62 @@
       if (honey === null) return UI().toast("Honey should look like 15M, 2.5B or 1,000,000", true);
       const mats = {}; for (const r of rows) mats[r.item] = (mats[r.item] || 0) + r.qty;
       Object.assign(x, { name: name.slice(0, 60), honey, mats, note: m.querySelector("#pe-note").value.trim().slice(0, 200) });
-      const list = stage === "s1" ? prof().stage1 : prof().custom;
-      if (isNew) list.push(x); else list[list.findIndex((y) => y.id === x.id)] = x;
+      if (isNew) prof().custom.push(x); else prof().custom[prof().custom.findIndex((y) => y.id === x.id)] = x;
       save(); m.close(); rerender(); UI().toast(isNew ? "Added" : "Saved");
     };
     setTimeout(() => m.querySelector("#pe-name").focus(), 30);
   }
 
   // ---------- Materials page ----------
-  function materialRows() {
-    const need = {}; // material -> { total, by: [names] }
-    for (const it of allItems()) {
-      if (!counts(it)) continue;
-      for (const [m, q] of Object.entries(needs(it))) {
-        need[m] ||= { total: 0, by: [] };
-        need[m].total += q;
-        need[m].by.push(`${it.name} (${fmt(q)})`);
-      }
-    }
-    const order = [...G().saving, ...Object.keys(need).filter((m) => !G().saving.includes(m)).sort((a, b) => iname(a).localeCompare(iname(b)))];
-    return order.map((m) => ({ m, total: need[m] ? need[m].total : 0, by: need[m] ? need[m].by : [] }));
-  }
   function renderMaterials() {
-    const rows = materialRows();
+    const need = {};
+    for (const it of openItems()) for (const [m, q] of Object.entries(needsOf(it))) {
+      need[m] ||= { total: 0, by: [] };
+      need[m].total += q; need[m].by.push(`${it.name} (${fmt(q)})`);
+    }
+    const guideN = Object.fromEntries(G().saveList.map((x) => [x.id, x]));
+    const order = [...G().saveList.map((x) => x.id), ...Object.keys(need).filter((m) => !guideN[m]).sort((a, b) => iname(a).localeCompare(iname(b)))];
+    const honeyTotal = openItems().reduce((a, it) => a + (it.honey || 0), 0);
     $("pg-inv2").textContent = C() && C().inventoryName() ? C().inventoryName() : "—";
-    const honeyTotal = allItems().filter(counts).reduce((a, it) => a + (it.honey || 0), 0);
     $("pg-honey-sum").innerHTML = `<b>${short(honeyTotal)}</b> honey for everything left · you have <b>${short(prof().honey)}</b>${honeyTotal > prof().honey ? ` · <em>${short(honeyTotal - prof().honey)} to go</em>` : ""}`;
-    $("pg-mats").innerHTML = `<table class="pg-table"><thead><tr><th>Material</th><th>Needed by</th><th class="n">Total needed</th><th class="n">You have</th><th class="n">Saved for these</th><th class="n">Still to get</th></tr></thead><tbody>
-      ${rows.map(({ m, total, by }) => {
-        const h = have(m), res = Math.min(h, total), left = Math.max(0, total - h), spare = Math.max(0, h - total);
-        return `<tr class="${left ? "short" : total ? "ok" : "idle"}"><td><span class="pg-mname">${icon(iicon(m), "sm")}${esc(iname(m))}</span></td>
-          <td class="by">${by.length ? by.map((b) => `<span class="pg-by">${esc(b)}</span>`).join("") : `<span class="pg-sub">Nothing left needs it</span>`}</td>
-          <td class="n">${fmt(total)}</td>
+    $("pg-mats").innerHTML = `<table class="pg-table"><thead><tr><th>Material</th><th>Still needed by</th><th class="n" title="The video's 'save these' amount">Video says</th><th class="n">Needed now</th><th class="n">You have</th><th class="n">Still to get</th></tr></thead><tbody>
+      ${order.map((m) => {
+        const n = need[m] || { total: 0, by: [] }, h = have(m), left = Math.max(0, n.total - h), spare = Math.max(0, h - n.total);
+        return `<tr class="${left ? "short" : n.total ? "ok" : "idle"}"><td><span class="pg-mname">${icon(iicon(m), "xs")}${esc(iname(m))}</span></td>
+          <td class="by"><div class="pg-bys">${n.by.length ? n.by.map((b) => `<span class="pg-by">${esc(b)}</span>`).join("") : `<span class="pg-dim">Nothing left needs it</span>`}</div></td>
+          <td class="n">${guideN[m] ? fmt(guideN[m].n) : "—"}</td><td class="n">${fmt(n.total)}</td>
           <td class="n"><input type="number" min="0" data-m="${m}" value="${h}" aria-label="${esc(iname(m))} you have"></td>
-          <td class="n">${fmt(res)}${spare ? `<span class="pg-sub"> +${fmt(spare)} spare</span>` : ""}</td>
-          <td class="n ${left ? "left" : ""}">${left ? fmt(left) : "✓"}</td></tr>`;
+          <td class="n ${left ? "left" : ""}">${left ? fmt(left) : "✓"}${spare && n.total ? `<span class="pg-dim"> +${short(spare)}</span>` : ""}</td></tr>`;
       }).join("")}</tbody></table>`;
-    $("pg-mats").querySelectorAll("input[data-m]").forEach((inp) => (inp.onchange = () => {
-      if (!C()) return;
-      C().setHave(inp.dataset.m, Math.max(0, parseInt(inp.value, 10) || 0), "Progress page");
-      renderMaterials();
-    }));
+    $("pg-mats").querySelectorAll("input[data-m]").forEach((inp) => (inp.onchange = () => { if (C()) C().setHave(inp.dataset.m, Math.max(0, parseInt(inp.value, 10) || 0), "Progress page"); }));
   }
 
   // ---------- Gifted page ----------
-  function bees() { // from the Hive Builder's catalog
-    const list = (window.LuneHive && window.LuneHive.bees && window.LuneHive.bees()) || [];
-    return list.length ? list : FALLBACK_BEES;
-  }
-  // used until the Hive Builder has loaded its catalog (same list as Lune's bee catalog)
   const FALLBACK_BEES = [["Basic", "common"], ...["Bomber", "Brave", "Bumble", "Cool", "Hasty", "Looker", "Rad", "Rascal", "Stubborn"].map((n) => [n, "rare"]),
     ...["Bubble", "Bucko", "Commander", "Demo", "Exhausted", "Fire", "Frosty", "Honey", "Rage", "Riley", "Shocked"].map((n) => [n, "epic"]),
     ...["Baby", "Carpenter", "Demon", "Diamond", "Lion", "Music", "Ninja", "Shy"].map((n) => [n, "legendary"]),
     ...["Buoyant", "Fuzzy", "Precise", "Spicy", "Tadpole", "Vector"].map((n) => [n, "mythic"]),
     ...["Bear", "Cobalt", "Crimson", "Digital", "Festive", "Gummy", "Photon", "Puppy", "Tabby", "Vicious", "Windy"].map((n) => [n, "event"])].map(([name, rarity]) => ({ name, rarity }));
+  const bees = () => { const l = (window.LuneHive && window.LuneHive.bees && window.LuneHive.bees()) || []; return l.length ? l : FALLBACK_BEES; };
   const LOW = ["common", "rare", "epic", "legendary"];
   function giftedStats() {
-    const g = prof().gifted, list = bees();
-    const low = list.filter((b) => LOW.includes(b.rarity)), myth = list.filter((b) => b.rarity === "mythic"), ev = list.filter((b) => b.rarity === "event");
-    const c = (l) => l.filter((b) => g[b.name]).length;
-    return { count: c(list), low: c(low), lowN: low.length, myth: c(myth), mythN: myth.length, ev: c(ev), evN: ev.length, list };
+    const g = prof().gifted, list = bees(), c = (l) => l.filter((b) => g[b.name]).length;
+    return { count: c(list), low: c(list.filter((b) => LOW.includes(b.rarity))), list };
   }
   function renderGifted() {
-    const st = G().stages.find((s) => s.gifted), plan = st.plan, g = giftedStats(), p = prof();
+    const st = stages().find((s) => s.gifted), plan = st.plan, g = giftedStats(), p = prof();
     const eggs = have("star-egg"), treats = have("star-treat");
-    $("pg-gift-sum").innerHTML = `
-      <div class="pg-gbig"><b>${g.count}</b><span>of ${plan.total} gifted types</span><div class="pg-meter big"><i style="width:${Math.min(100, g.count / plan.total * 100)}%"></i></div></div>
-      <div class="pg-gplan">
-        <div><b>${g.low} / ${plan.upToLegendary}</b><span>Common to Legendary types gifted</span></div>
-        <div><b>${Math.min(eggs, plan.starEggs)} / ${plan.starEggs}</b><span>Star Eggs (for gifted Mythics) · you have ${fmt(eggs)}</span></div>
-        <div><b>${Math.min(treats, plan.starTreats)} / ${plan.starTreats}</b><span>Star Treats (for event and Mythic bees) · you have ${fmt(treats)}</span></div>
-        <div><b>${short(10e9)}</b><span>Honey for the Supreme Star Amulet · you have ${short(p.honey)}</span></div>
-      </div>
-      <p class="pg-intro">${esc(st.intro)} Star Egg and Star Treat counts come from your Collect inventory.</p>`;
+    $("pg-gift-sum").innerHTML = `<div class="pg-gbig"><span class="pg-big">${g.count}<span>/${plan.total}</span></span>${bar(g.count, plan.total)}<span class="pg-dim">gifted types</span></div>
+      <div class="pg-gplan"><div><b>${g.low}/${plan.upToLegendary}</b><span>Common to Legendary gifted</span></div><div><b>${fmt(eggs)}/${plan.starEggs}</b><span>Star Eggs (gifted Mythics)</span></div><div><b>${fmt(treats)}/${plan.starTreats}</b><span>Star Treats (event + Mythic bees)</span></div><div><b>${short(p.honey)}/10B</b><span>Honey for the amulet</span></div></div>
+      <p class="pg-dim pg-gnote">The video's plan: 29 + 2 + 9 = 40 gifted types for the Supreme Star Amulet, which also costs 10B honey. ${src("slide", "13:52")} Star Eggs and Treats come from your Collect inventory.</p>`;
     const groups = [["Common to Legendary", LOW], ["Mythic", ["mythic"]], ["Event", ["event"]]];
     $("pg-gift-grid").innerHTML = groups.map(([label, rs]) => {
-      const list = g.list.filter((b) => rs.includes(b.rarity)), have_ = list.filter((b) => p.gifted[b.name]).length;
-      return `<div class="pg-ggroup"><div class="pg-block-h">${label} <span class="pg-sub">${have_} of ${list.length} gifted</span></div><div class="pg-gbees">${list.map((b) => `<button class="pg-gb ${p.gifted[b.name] ? "on" : ""}" data-bee="${esc(b.name)}" title="${esc(b.name)} Bee: ${p.gifted[b.name] ? "gifted" : "not gifted yet"} (click to change)">${icon(`bees/${b.name}.png`, "md")}<span>${esc(b.name)}</span></button>`).join("")}</div></div>`;
+      const list = g.list.filter((b) => rs.includes(b.rarity)), n = list.filter((b) => p.gifted[b.name]).length;
+      return `<div class="pg-ggroup"><div class="pg-side-h">${label} <span class="pg-dim">${n}/${list.length}</span></div><div class="pg-gbees">${list.map((b) => `<button class="pg-gb ${p.gifted[b.name] ? "on" : ""}" data-bee="${esc(b.name)}" title="${esc(b.name)} Bee: ${p.gifted[b.name] ? "gifted" : "not gifted yet"}">${icon(`bees/${b.name}.png`, "sm")}<span>${esc(b.name)}</span></button>`).join("")}</div></div>`;
     }).join("");
     const missing = g.list.filter((b) => !p.gifted[b.name]).map((b) => b.name);
     $("pg-gift-missing").innerHTML = missing.length ? `<b>Not gifted yet (${missing.length}):</b> ${missing.map(esc).join(", ")}` : "<b>Every type is gifted.</b>";
-    $("pg-gift-grid").querySelectorAll("[data-bee]").forEach((b) => (b.onclick = () => { const n = b.dataset.bee; if (p.gifted[n]) delete p.gifted[n]; else p.gifted[n] = true; save(); renderGifted(); }));
+    $("pg-gift-grid").querySelectorAll("[data-bee]").forEach((b) => (b.onclick = () => { const n = b.dataset.bee; if (p.gifted[n]) delete p.gifted[n]; else p.gifted[n] = true; save(); rerender(); }));
   }
   async function giftedFromHives() {
     const a = A();
@@ -364,24 +361,33 @@
         for (const s of (h && h.slots) || []) if (s && s.bee && s.gifted && !prof().gifted[s.bee]) { prof().gifted[s.bee] = true; found++; }
       }
     } catch (e) { return UI().toast(String(e), true); }
-    save(); renderGifted();
+    save(); rerender();
     UI().toast(found ? `Marked ${found} gifted type${found > 1 ? "s" : ""} from your saved hives` : "No new gifted types in your saved hives");
   }
 
-  // ---------- profiles ----------
+  // ---------- top bar ----------
+  function renderTop() {
+    const p = prof();
+    $("pg-prof").innerHTML = D.profiles.map((x) => `<option value="${x.id}" ${x.id === D.active ? "selected" : ""}>${esc(x.name)}</option>`).join("");
+    if (document.activeElement !== $("pg-honey")) $("pg-honey").value = p.honey ? fmt(p.honey) : "";
+    $("pg-path").value = p.path;
+    const all = stages().map(stageCount), done = all.reduce((a, c) => a + c.done, 0), total = all.reduce((a, c) => a + c.total, 0);
+    $("pg-overall").innerHTML = `${bar(done, total)}<span>${done}/${total} · ${all.filter((c) => c.complete).length} of ${all.length} stages</span>`;
+    $("pg-inv").textContent = C() && C().inventoryName() ? C().inventoryName() : "—";
+  }
   function profMenu(e) {
     const r = e.currentTarget.getBoundingClientRect(), p = prof();
     UI().menu(r.left, r.bottom + 4, [
-      { label: "New profile…", act: async () => { const n = await UI().ask({ title: "New progression profile", value: "Alt account", ok: "Create" }); if (n) { const x = blankProfile(n.slice(0, 40)); D.profiles.push(x); D.active = x.id; save(); rerender(); } } },
+      { label: "New profile…", act: async () => { const n = await UI().ask({ title: "New progression profile", value: "Alt account", ok: "Create" }); if (n) { const x = blank(n.slice(0, 40)); D.profiles.push(x); D.active = x.id; save(); rerender(); } } },
       { label: "Duplicate", act: () => { const x = JSON.parse(JSON.stringify(p)); x.id = uid("p"); x.name = (p.name + " copy").slice(0, 40); D.profiles.push(x); D.active = x.id; save(); rerender(); } },
       { label: "Rename…", act: async () => { const n = await UI().ask({ title: "Rename profile", value: p.name, ok: "Rename" }); if (n) { p.name = n.slice(0, 40); save(); rerender(); } } },
       { sep: true },
-      { label: "Reset this profile…", danger: true, act: async () => { if (await UI().ask({ title: `Reset “${p.name}”?`, text: "Clears done, skipped, notes, your goals and gifted types in this profile. Your inventory isn't touched.", ok: "Reset", danger: true })) { Object.assign(p, blankProfile(p.name), { id: p.id }); save(); rerender(); } } },
+      { label: "Reset this profile…", danger: true, act: async () => { if (await UI().ask({ title: `Reset “${p.name}”?`, text: "Clears owned items, checklist, skips, notes, your goals and gifted types in this profile. Your inventory isn't touched.", ok: "Reset", danger: true })) { Object.assign(p, blank(p.name), { id: p.id }); save(); rerender(); } } },
       { label: "Delete profile", danger: true, off: D.profiles.length < 2, act: async () => { if (await UI().ask({ title: `Delete “${p.name}”?`, ok: "Delete", danger: true })) { D.profiles = D.profiles.filter((x) => x !== p); D.active = D.profiles[0].id; save(); rerender(); } } },
     ]);
   }
 
-  function rerender() { if (!S.ready) return; renderGuide(); renderMaterials(); renderGifted(); }
+  function rerender() { if (!S.ready) return; renderTop(); renderRail(); renderDetail(); renderMaterials(); renderGifted(); }
 
   function wire() {
     $("pg-prof").onchange = (e) => { D.active = e.target.value; save(); rerender(); };
@@ -392,9 +398,7 @@
       prof().honey = v; e.target.value = v ? fmt(v) : ""; save(); rerender();
     };
     $("pg-path").onchange = (e) => { prof().path = e.target.value; save(); rerender(); };
-    $("pg-expand").onclick = () => { prof().collapsed = {}; save(); renderGuide(); };
-    $("pg-collapse").onclick = () => { for (const st of G().stages) prof().collapsed[st.id] = true; save(); renderGuide(); };
-    $("pg-add-goal").onclick = () => editor(null, "custom");
+    $("pg-rail").addEventListener("click", (e) => { const b = e.target.closest("[data-step]"); if (!b) return; prof().sel = b.dataset.step; save(); renderRail(); renderDetail(); });
     $("pg-gift-hives").onclick = giftedFromHives;
     $("pg-gift-clear").onclick = async () => { if (await UI().ask({ title: "Clear all gifted types?", ok: "Clear", danger: true })) { prof().gifted = {}; save(); rerender(); } };
     window.addEventListener("lune-page", (e) => { if (e.detail.tab === "progress") open(); });
