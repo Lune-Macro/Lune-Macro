@@ -226,11 +226,9 @@ async function pasteSlot(i) {
   const a = api();
   if (!a || !a.PasteSlotSettings) { toast("Pasting works in the Lune app", true); return; }
   await flushAll();
-  let clip = "";
-  try { clip = (await a.ClipboardText()) || ""; } catch (e) { /* empty box */ }
-  if (!clip.trim().startsWith("{") && !clip.includes("@Settings")) clip = "";
-  const str = await window.LuneUI.ask({ title: `Paste into slot ${i + 1}`, text: 'A Natro-style settings string, like {"Name":"Pine Tree","Pattern":"Kettle",...}. It replaces this slot\'s settings.', value: clip, ok: "Apply" });
-  if (str == null || !str.trim()) return;
+  let str = "";
+  try { str = (await a.ClipboardText()) || ""; } catch (e) { /* treated as empty */ }
+  if (!str.includes("{")) { toast("Copy a settings string first, like {\"Name\":\"Pine Tree\",...}", true); return; }
   try {
     const r = await a.PasteSlotSettings(i, str);
     cfg = r.config;
@@ -267,7 +265,7 @@ function renderSlots() {
         <button class="btn ghost sm" data-more="${i}" aria-expanded="${slotMore.has(i)}">${slotMore.has(i) ? "Fewer options" : "More options"}</button>
         <span class="grow"></span>
         <button class="btn ghost sm" data-copy="${i}" title="Copy this slot as a Natro-style settings string">Copy settings</button>
-        <button class="btn ghost sm" data-paste="${i}" title="Paste a Natro-style settings string into this slot">Paste settings</button>
+        <button class="btn ghost sm" data-paste="${i}" title="Paste the settings string you last copied into this slot">Paste settings</button>
       </div>
       <div class="slot-grid slot-more" ${slotMore.has(i) ? "" : "hidden"}>
         <label>Width (reps)<select data-path="gather.slots.${i}.reps" data-type="int">${dflt(d && d.width)}${[1,2,3,4,5,6,7,8,9].map((n) => `<option value="${n}">${n}</option>`).join("")}</select></label>
