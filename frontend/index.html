@@ -25,7 +25,7 @@
     </nav>
     <span class="rail-sep"></span>
     <a class="rail-foot" href="https://discord.gg/P6Z3xewhE6" target="_blank" title="Discord"><svg viewBox="0 0 24 24"><path d="M8 17c-2 0-4-1-5-2 0-4 1-8 3-10 1-.5 2-1 3-1l1 1.5h4L15 4c1 0 2 .5 3 1 2 2 3 6 3 10-1 1-3 2-5 2l-1-2"/><circle cx="9" cy="11.5" r="1.2"/><circle cx="15" cy="11.5" r="1.2"/></svg></a>
-    <span class="ver" id="ver">v0.9.0</span>
+    <span class="ver" id="ver">v0.9.1</span>
   </aside>
 
   <div class="main">
@@ -402,6 +402,11 @@
         <div class="card stack">
           <label class="field">Discord webhook URL<input type="text" placeholder="https://discord.com/api/webhooks/..." data-path="webhook.url"></label>
           <button class="btn primary" data-tool="tool_test_webhook">Send test message</button>
+        </div>
+        <div class="label">Sender</div>
+        <div class="list">
+          <div class="row"><div class="grow"><b>Name</b><span>Messages post under this name. Leave it empty to use the name you gave the webhook in Discord.</span></div><input type="text" maxlength="80" placeholder="Webhook's own name" data-path="webhook.name"></div>
+          <div class="row"><div class="grow"><b>Picture</b><span>Link to an image (https://…). Leave it empty to use the webhook's own picture.</span></div><input type="text" placeholder="Webhook's own picture" data-path="webhook.avatar"></div>
         </div>
         <div class="label">Updates</div>
         <div class="list">

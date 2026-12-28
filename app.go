@@ -514,12 +514,13 @@ func (a *App) ToolScreenshot() {
 }
 
 func (a *App) ToolTestWebhook() {
-	url := a.config().Webhook.URL
-	if url == "" {
+	c := a.config()
+	if c.Webhook.URL == "" {
 		a.Log("warn", "Add a webhook URL first (Settings → Notifications).")
 		return
 	}
-	webhook.Send(url, "Lune test", "If you can see this, your webhook works.", "done", nil, "")
+	u, n, av := c.WebhookTarget()
+	webhook.Send(webhook.Target{URL: u, Name: n, Avatar: av}, "Test message", "If you can see this, your webhook works.", "done", nil, "")
 	a.Log("info", "Test message sent. Check your Discord channel.")
 }
 

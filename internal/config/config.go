@@ -28,6 +28,11 @@ type Slot struct {
 // PatternSizes are the pattern size options and their scale (Natro's).
 var PatternSizes = map[string]float64{"XS": 0.25, "S": 0.5, "M": 1, "L": 1.5, "XL": 2}
 
+// WebhookTarget returns where and as whom to post Discord messages.
+func (c Config) WebhookTarget() (url, name, avatar string) {
+	return c.Webhook.URL, c.Webhook.Name, c.Webhook.Avatar
+}
+
 // SprinklerTypes are the sprinklers Lune knows how to place.
 var SprinklerTypes = []string{"none", "basic", "silver", "golden", "diamond", "supreme"}
 
@@ -74,6 +79,8 @@ type Config struct {
 		Screenshots bool   `json:"screenshots"`
 		PingUser    string `json:"ping_user"`
 		QuestPings  bool   `json:"quest_pings"`
+		Name        string `json:"name"`   // posts as this name; empty = the webhook's own name
+		Avatar      string `json:"avatar"` // image URL; empty = the webhook's own picture
 	} `json:"webhook"`
 	Settings struct {
 		HiveSlot   int     `json:"hive_slot"`
@@ -207,6 +214,14 @@ func Sanitize(c Config) Config {
 		seen[*k] = true
 	}
 	c.Settings.MoveSpeed = min(max(c.Settings.MoveSpeed, 10), 100)
+	c.Webhook.Name = strings.TrimSpace(c.Webhook.Name)
+	if r := []rune(c.Webhook.Name); len(r) > 80 {
+		c.Webhook.Name = string(r[:80])
+	}
+	c.Webhook.Avatar = strings.TrimSpace(c.Webhook.Avatar)
+	if c.Webhook.Avatar != "" && !strings.HasPrefix(c.Webhook.Avatar, "https://") {
+		c.Webhook.Avatar = ""
+	}
 	if c.Gather.Return != "reset" {
 		c.Gather.Return = "walk"
 	}

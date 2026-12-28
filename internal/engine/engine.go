@@ -201,7 +201,7 @@ func (e *Engine) run(ctx context.Context) {
 		msg = "Honey: " + Commas(e.honeyStart)
 		e.Log("info", msg)
 	}
-	webhook.Send(cfg.Webhook.URL, "Lune started", msg, "info", nil, "")
+	webhook.Send(hookTarget(cfg), "Macro started", msg, "info", nil, "")
 	if err := e.routine(ctx, cfg); err != nil && !errors.Is(err, ErrStopped) {
 		e.Log("error", err.Error())
 	}
@@ -244,11 +244,16 @@ func (e *Engine) honeyReports(ctx context.Context, cfg config.Config) {
 		}
 		e.Log("info", msg)
 		if cfg.Webhook.Screenshots {
-			webhook.Send(cfg.Webhook.URL, "Lune update", msg, "info", win.CaptureGame(e.Rect, 0, 0, 0, 0), cfg.Webhook.PingUser)
+			webhook.Send(hookTarget(cfg), "Honey update", msg, "info", win.CaptureGame(e.Rect, 0, 0, 0, 0), cfg.Webhook.PingUser)
 		} else {
-			webhook.Send(cfg.Webhook.URL, "Lune update", msg, "info", nil, "")
+			webhook.Send(hookTarget(cfg), "Honey update", msg, "info", nil, "")
 		}
 	}
+}
+
+func hookTarget(cfg config.Config) webhook.Target {
+	u, n, a := cfg.WebhookTarget()
+	return webhook.Target{URL: u, Name: n, Avatar: a}
 }
 
 // Commas formats 1234567 as "1,234,567".
