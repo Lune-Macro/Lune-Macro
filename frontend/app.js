@@ -209,6 +209,37 @@ function applyHotkeyLabels() {
   app.setState(app.state);
 }
 
+const slotMore = new Set();
+const SPOTS = [["center", "Center"], ["upper", "Top"], ["lower", "Bottom"], ["left", "Left"], ["right", "Right"], ["upper left", "Top left"], ["upper right", "Top right"], ["lower left", "Bottom left"], ["lower right", "Bottom right"]];
+const dflt = (v) => `<option value="0">Field default${v ? " (" + v + ")" : ""}</option>`;
+const onOff = (v) => `<option value="default">Field default${v == null ? "" : v ? " (on)" : " (off)"}</option><option value="on">On</option><option value="off">Off</option>`;
+const sprOpts = (d) => `<option value="default">${cfg.gather.sprinkler !== "default" ? "Gather setting" : "Field default"}${d && cfg.gather.sprinkler === "default" ? " (" + escH(d.sprinkler) + ")" : ""}</option>` + SPOTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+
+async function copySlot(i) {
+  const a = api();
+  if (!a || !a.CopySlotSettings) { toast("Copying works in the Lune app", true); return; }
+  await flushAll();
+  try { await a.CopySlotSettings(i); toast(`Slot ${i + 1} settings copied`); } catch (e) { toast(String(e), true); }
+}
+
+async function pasteSlot(i) {
+  const a = api();
+  if (!a || !a.PasteSlotSettings) { toast("Pasting works in the Lune app", true); return; }
+  await flushAll();
+  let clip = "";
+  try { clip = (await a.ClipboardText()) || ""; } catch (e) { /* empty box */ }
+  if (!clip.trim().startsWith("{") && !clip.includes("@Settings")) clip = "";
+  const str = await window.LuneUI.ask({ title: `Paste into slot ${i + 1}`, text: 'A Natro-style settings string, like {"Name":"Pine Tree","Pattern":"Kettle",...}. It replaces this slot\'s settings.', value: clip, ok: "Apply" });
+  if (str == null || !str.trim()) return;
+  try {
+    const r = await a.PasteSlotSettings(i, str);
+    cfg = r.config;
+    renderSlots(); refreshBound($id("slots")); summary();
+    if (r.notes.length) { r.notes.forEach((n) => app.log("warn", new Date().toTimeString().slice(0, 8), n)); toast(r.notes[0], true); }
+    else toast(`Slot ${i + 1}: ${cfg.gather.slots[i].field} settings applied`);
+  } catch (e) { toast(String(e).replace(/^Error: /, ""), true); }
+}
+
 function renderSlots() {
   const box = $id("slots");
   const opts = ["None", ...fields].map((f) => `<option>${f}</option>`).join("");
@@ -232,9 +263,28 @@ function renderSlots() {
         <label>Minutes<input type="number" min="1" max="240" data-path="gather.slots.${i}.minutes" data-type="int"></label>
         <label>Bag %<input type="number" min="5" max="100" data-path="gather.slots.${i}.backpack" data-type="int"></label>
       </div>
+      <div class="slot-bar">
+        <button class="btn ghost sm" data-more="${i}" aria-expanded="${slotMore.has(i)}">${slotMore.has(i) ? "Fewer options" : "More options"}</button>
+        <span class="grow"></span>
+        <button class="btn ghost sm" data-copy="${i}" title="Copy this slot as a Natro-style settings string">Copy settings</button>
+        <button class="btn ghost sm" data-paste="${i}" title="Paste a Natro-style settings string into this slot">Paste settings</button>
+      </div>
+      <div class="slot-grid slot-more" ${slotMore.has(i) ? "" : "hidden"}>
+        <label>Width (reps)<select data-path="gather.slots.${i}.reps" data-type="int">${dflt(d && d.width)}${[1,2,3,4,5,6,7,8,9].map((n) => `<option value="${n}">${n}</option>`).join("")}</select></label>
+        <label>Turn camera<select data-path="gather.slots.${i}.camera"><option value="default">Field default${d ? " (" + (d.turns && d.camera !== "None" ? escH(d.camera) : "none") + ")" : ""}</option><option value="none">Don't turn</option><option value="left">Left</option><option value="right">Right</option></select></label>
+        <label>Turns<select data-path="gather.slots.${i}.turns" data-type="int">${dflt(d && d.turns)}${[1,2,3,4].map((n) => `<option value="${n}">${n} (${n * 45}°)</option>`).join("")}</select></label>
+        <label>Sprinkler spot<select data-path="gather.slots.${i}.sprinkler">${sprOpts(d)}</select></label>
+        <label>Distance<select data-path="gather.slots.${i}.sprinkler_dist" data-type="int">${dflt(d && d.distance)}${[1,2,3,4,5,6,7,8,9,10].map((n) => `<option value="${n}">${n}</option>`).join("")}</select></label>
+        <label>Flip forward/back<select data-path="gather.slots.${i}.invert_fb">${onOff(d && d.invertFB)}</select></label>
+        <label>Flip left/right<select data-path="gather.slots.${i}.invert_lr">${onOff(d && d.invertLR)}</select></label>
+        <label>Return<select data-path="gather.slots.${i}.return"><option value="default">Gather setting (${cfg.gather.return === "reset" ? "Reset" : "Walk"})</option><option value="walk">Walk</option><option value="reset">Reset</option></select></label>
+      </div>
     </div>`;
   }).join("");
   bind(box);
+  box.querySelectorAll("[data-more]").forEach((b) => (b.onclick = () => { const i = +b.dataset.more; slotMore.has(i) ? slotMore.delete(i) : slotMore.add(i); renderSlots(); refreshBound(box); }));
+  box.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => copySlot(+b.dataset.copy)));
+  box.querySelectorAll("[data-paste]").forEach((b) => (b.onclick = () => pasteSlot(+b.dataset.paste)));
 }
 
 function renderPatterns() {
@@ -375,7 +425,7 @@ async function flushAll() {
 window.LuneApp.flushAll = flushAll;
 
 function previewConfig() { // browser preview only (no Go backend); same shape as config.Defaults()
-  const slot = { field: "None", mode: "pattern", pattern: "default", size: "default", minutes: 10, backpack: 95 };
+  const slot = { field: "None", mode: "pattern", pattern: "default", size: "default", minutes: 10, backpack: 95, reps: 0, camera: "default", turns: 0, sprinkler: "default", sprinkler_dist: 0, invert_fb: "default", invert_lr: "default", return: "default" };
   return { version: 1, gather: { slots: [{ ...slot, field: "Pine Tree" }, { ...slot }, { ...slot }], return: "walk", sprinkler: "default", sprinkler_type: "basic", travel: "walk", hive_bees: 50 }, quests: { spirit: false, polar: false, black: false, brown: false, riley: false, bucko: false, honey: false, order: "spirit_first" }, collect: { clock: true, wealth_shrine: false, dispensers: true, ant_pass: false, boosters: false, shrine_item: "Treat", shrine_amount: 15000 }, kill: { ladybugs: false, rhinos: false, spider: false, mantis: false, scorpions: false, werewolf: false }, webhook: { url: "", every_min: 5, screenshots: true, ping_user: "", quest_pings: true, name: "", avatar: "" }, settings: { hive_slot: 1, move_speed: 28, key_delay_ms: 20, accent: "#F7A52F", ui_scale: 100, hive_orient: "vertical", last_tab: "", log_limit: 1000, auto_backup: true, profile: "", reopen_last: true, window_size: "compact", stay_on_top: false }, hotkeys: { start: "F1", pause: "F2", stop: "F3" } };
 }
 window.LuneApp.previewConfig = previewConfig;

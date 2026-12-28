@@ -30,6 +30,7 @@ type gatherPlan struct {
 	minutes                           int
 	until                             int
 	invertFB, invertLR                bool
+	ret                               string // walk | reset
 }
 
 func planFor(s config.Slot, cfg config.Config) gatherPlan {
@@ -48,6 +49,35 @@ func planFor(s config.Slot, cfg config.Config) gatherPlan {
 	}
 	if cfg.Gather.Sprinkler != "default" {
 		p.sprinkler = cfg.Gather.Sprinkler
+	}
+	// the slot's own overrides win
+	if s.Reps > 0 {
+		p.reps = float64(s.Reps)
+	}
+	switch s.Camera {
+	case "none":
+		p.camera, p.turns = "None", 0
+	case "left", "right":
+		p.camera = strings.ToUpper(s.Camera[:1]) + s.Camera[1:]
+		if s.Turns > 0 {
+			p.turns = s.Turns
+		}
+	}
+	if s.Sprinkler != "" && s.Sprinkler != "default" {
+		p.sprinkler = s.Sprinkler
+	}
+	if s.SprinklerDist > 0 {
+		p.dist = float64(s.SprinklerDist)
+	}
+	if s.InvertFB == "on" || s.InvertFB == "off" {
+		p.invertFB = s.InvertFB == "on"
+	}
+	if s.InvertLR == "on" || s.InvertLR == "off" {
+		p.invertLR = s.InvertLR == "on"
+	}
+	p.ret = cfg.Gather.Return
+	if s.Return == "walk" || s.Return == "reset" {
+		p.ret = s.Return
 	}
 	if p.dist == 0 {
 		p.dist = 1

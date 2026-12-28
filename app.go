@@ -526,6 +526,55 @@ func (a *App) ToolScreenshot() {
 // ToolCheckView runs every screen check the macro uses and logs what it finds.
 func (a *App) ToolCheckView() { a.eng.Diagnose() }
 
+// CopySlotSettings puts a gather slot's settings on the clipboard as a Natro-style settings string.
+func (a *App) CopySlotSettings(i int) (string, error) {
+	c := a.config()
+	if i < 0 || i >= len(c.Gather.Slots) {
+		return "", errors.New("no such slot")
+	}
+	str, err := engine.SlotString(c.Gather.Slots[i], c)
+	if err != nil {
+		return "", err
+	}
+	_ = runtime.ClipboardSetText(a.ctx, str)
+	return str, nil
+}
+
+// ClipboardText returns the clipboard's text (to prefill the paste box).
+func (a *App) ClipboardText() string {
+	t, _ := runtime.ClipboardGetText(a.ctx)
+	if len(t) > 4000 {
+		return ""
+	}
+	return t
+}
+
+// SlotPaste is the result of pasting settings into a slot.
+type SlotPaste struct {
+	Config config.Config `json:"config"`
+	Notes  []string      `json:"notes"`
+}
+
+// PasteSlotSettings applies a Natro-style settings string to a gather slot and saves.
+func (a *App) PasteSlotSettings(i int, str string) (SlotPaste, error) {
+	c := a.config()
+	if i < 0 || i >= len(c.Gather.Slots) {
+		return SlotPaste{}, errors.New("no such slot")
+	}
+	slot, notes, err := engine.ParseSlotString(str)
+	if err != nil {
+		return SlotPaste{}, err
+	}
+	c.Gather.Slots[i] = slot
+	if err := a.SaveConfig(c); err != nil {
+		return SlotPaste{}, err
+	}
+	if notes == nil {
+		notes = []string{}
+	}
+	return SlotPaste{Config: a.config(), Notes: notes}, nil
+}
+
 // PatternImport is the outcome of importing pattern files.
 type PatternImport struct {
 	Imported   []string `json:"imported"`

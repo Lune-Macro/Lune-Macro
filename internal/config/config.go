@@ -23,6 +23,16 @@ type Slot struct {
 	Size     string `json:"size"`    // XS S M L XL, or "default"
 	Minutes  int    `json:"minutes"`
 	Backpack int    `json:"backpack"`
+
+	// Per-slot overrides of the field's usual setup. "default" (or 0) uses Natro's field default.
+	Reps          int    `json:"reps"`           // pattern repetitions (width), 1-9
+	Camera        string `json:"camera"`         // default | none | left | right
+	Turns         int    `json:"turns"`          // camera turns (45° each), 1-4
+	Sprinkler     string `json:"sprinkler"`      // default, or a spot like "upper left"
+	SprinklerDist int    `json:"sprinkler_dist"` // 1-10
+	InvertFB      string `json:"invert_fb"`      // default | on | off
+	InvertLR      string `json:"invert_lr"`      // default | on | off
+	Return        string `json:"return"`         // default (use the gather setting) | walk | reset
 }
 
 // PatternExists says whether a gather pattern name is known. The patterns package replaces it so
@@ -30,6 +40,9 @@ type Slot struct {
 var PatternExists = func(name string) bool {
 	return slices.ContainsFunc(natro.Patterns(), func(p string) bool { return strings.EqualFold(p, name) })
 }
+
+// SprinklerSpots are the sprinkler placements ("default" means the field's usual one).
+var SprinklerSpots = []string{"default", "center", "upper", "lower", "left", "right", "upper left", "upper right", "lower left", "lower right"}
 
 // PatternSizes are the pattern size options and their scale (Natro's).
 var PatternSizes = map[string]float64{"XS": 0.25, "S": 0.5, "M": 1, "L": 1.5, "XL": 2}
@@ -132,7 +145,8 @@ func WinSize(c Config) (int, int) {
 func Defaults() Config {
 	var c Config
 	c.Version = 1
-	slot := Slot{Field: "None", Mode: "pattern", Pattern: "default", Size: "default", Minutes: 10, Backpack: 95}
+	slot := Slot{Field: "None", Mode: "pattern", Pattern: "default", Size: "default", Minutes: 10, Backpack: 95,
+		Camera: "default", Sprinkler: "default", InvertFB: "default", InvertLR: "default", Return: "default"}
 	c.Gather.Slots = []Slot{slot, slot, slot}
 	c.Gather.Slots[0].Field = "Pine Tree"
 	c.Gather.Return, c.Gather.Sprinkler, c.Gather.SprinklerType = "walk", "default", "basic"
@@ -237,7 +251,7 @@ func Sanitize(c Config) Config {
 	if !slices.Contains(SprinklerTypes, c.Gather.SprinklerType) {
 		c.Gather.SprinklerType = "basic"
 	}
-	if !slices.Contains([]string{"default", "center", "upper", "lower", "left", "right", "upper left", "upper right", "lower left", "lower right"}, c.Gather.Sprinkler) {
+	if !slices.Contains(SprinklerSpots, c.Gather.Sprinkler) {
 		c.Gather.Sprinkler = "default"
 	}
 	if c.Gather.HiveBees <= 0 {
@@ -270,6 +284,23 @@ func Sanitize(c Config) Config {
 			s.Backpack = 95
 		}
 		s.Backpack = min(max(s.Backpack, 5), 100)
+		s.Reps = min(max(s.Reps, 0), 9)
+		if !slices.Contains([]string{"none", "left", "right"}, s.Camera) {
+			s.Camera = "default"
+		}
+		s.Turns = min(max(s.Turns, 0), 4)
+		if !slices.Contains(SprinklerSpots, s.Sprinkler) {
+			s.Sprinkler = "default"
+		}
+		s.SprinklerDist = min(max(s.SprinklerDist, 0), 10)
+		for _, v := range []*string{&s.InvertFB, &s.InvertLR} {
+			if *v != "on" && *v != "off" {
+				*v = "default"
+			}
+		}
+		if s.Return != "walk" && s.Return != "reset" {
+			s.Return = "default"
+		}
 	}
 	return c
 }

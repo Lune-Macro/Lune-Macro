@@ -92,7 +92,11 @@ main{flex:1;overflow:auto;padding:20px 24px 24px;min-height:0}
 .slot.off .row b{color:var(--muted)}
 .slot-grid{display:flex;flex-wrap:wrap;gap:8px 12px;padding:0 14px 12px 44px}
 .slot-grid label{display:flex;flex-direction:column;gap:3px;font-size:calc(11px * var(--fs));color:var(--dim)}
-.slot.off .slot-grid{display:none}
+.slot.off .slot-grid,.slot.off .slot-bar{display:none}
+.slot-bar{display:flex;align-items:center;gap:6px;padding:0 14px 10px 44px}
+.slot-bar .grow{flex:1}
+.btn.sm{height:26px;padding:0 10px;font-size:calc(11.5px * var(--fs))}
+.slot-more[hidden]{display:none}
 .stack{display:flex;gap:8px;align-items:flex-end}
 .field{flex:1;display:flex;flex-direction:column;gap:4px;font-size:calc(12px * var(--fs));color:var(--muted)}
 .field input{width:100%}

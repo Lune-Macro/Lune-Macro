@@ -939,8 +939,8 @@ func (b *bot) gather(p gatherPlan) (string, error) {
 }
 
 // goHome returns to the hive after gathering, then converts.
-func (b *bot) goHome(field string) error {
-	if b.cfg.Gather.Return == "walk" {
+func (b *bot) goHome(field, ret string) error {
+	if ret == "walk" {
 		wf, err := natro.Path("wf", field)
 		if err != nil {
 			return err
@@ -996,7 +996,7 @@ func (e *Engine) gatherLoop(ctx context.Context, cfg config.Config) error {
 			return err
 		}
 		e.Log("done", fmt.Sprintf("Gathered in %s for %s (%s)", p.field, time.Since(start).Round(time.Second), reason))
-		if err := b.goHome(p.field); err != nil {
+		if err := b.goHome(p.field, p.ret); err != nil {
 			return err
 		}
 	}
