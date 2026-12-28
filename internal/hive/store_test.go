@@ -105,3 +105,21 @@ func TestCatalogComplete(t *testing.T) {
 		seen[k.Name] = true
 	}
 }
+
+func TestHiveSize(t *testing.T) {
+	h := Normalize(Hive{Name: "x"})
+	if h.Size != 50 || len(h.Slots) != 50 {
+		t.Fatalf("old hives default to 50 slots: size %d len %d", h.Size, len(h.Slots))
+	}
+	h.Slots[0] = Slot{Bee: "Basic", Level: 5}
+	h.Slots[30] = Slot{Bee: "Basic", Level: 5}
+	h.Size = 20
+	h = Normalize(h)
+	if h.Size != 20 || h.Slots[0].Bee != "Basic" || h.Slots[30].Bee != "" || len(h.Slots) != 50 {
+		t.Fatalf("size 20: %+v", h.Slots[30])
+	}
+	h.Size = 99
+	if Normalize(h).Size != 50 {
+		t.Fatal("size is capped at 50")
+	}
+}

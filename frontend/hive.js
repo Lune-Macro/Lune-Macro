@@ -24,7 +24,7 @@
     let db = {}, last = "";
     try { db = JSON.parse(localStorage.getItem("lune.hives") || "{}"); last = localStorage.getItem("lune.last") || ""; } catch {}
     const persist = () => { try { localStorage.setItem("lune.hives", JSON.stringify(db)); localStorage.setItem("lune.last", last); } catch {} };
-    const norm = (h) => { h.slots = (h.slots || []).slice(0, 50); while (h.slots.length < 50) h.slots.push({}); h.name = (h.name || "").trim().slice(0, 40) || "My hive"; return h; };
+    const norm = (h) => { h.slots = (h.slots || []).slice(0, 50); while (h.slots.length < 50) h.slots.push({}); h.size = Math.min(50, Math.max(1, h.size || 50)); h.slots.forEach((s, i) => { if (i >= h.size) h.slots[i] = {}; }); h.name = (h.name || "").trim().slice(0, 40) || "My hive"; return h; };
     const meta = (h) => ({ id: h.id, name: h.name, updated: h.updated, bees: h.slots.filter((s) => s.bee).length, gifted: h.slots.filter((s) => s.bee && s.gifted).length });
     const save = (h) => { h = norm(structuredClone(h)); h.id ||= "h" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); h.updated = new Date().toISOString(); db[h.id] = h; persist(); return structuredClone(h); };
     const need = (id) => { if (!db[id]) throw new Error("hive not found"); return structuredClone(db[id]); };
@@ -79,7 +79,8 @@
   }
 
   // ---------- editing ----------
-  function snapshot() { S.undo.push(JSON.stringify(S.hive.slots)); if (S.undo.length > 60) S.undo.shift(); }
+  function snapshot() { S.undo.push(JSON.stringify({ slots: S.hive.slots, size: size() })); if (S.undo.length > 60) S.undo.shift(); }
+  const size = () => Math.min(50, Math.max(1, (S.hive && S.hive.size) || 50)); // unlocked slots
   function changed(pop) { renderAll(pop); scheduleSave(); }
   function scheduleSave() { status("saving"); clearTimeout(S.saveT); S.saveT = setTimeout(saveNow, 350); }
   async function saveNow() {
@@ -126,10 +127,30 @@
   }
   function undo() {
     if (!S.undo.length) return;
-    S.hive.slots = JSON.parse(S.undo.pop());
-    if (S.sel != null && !S.hive.slots[S.sel].bee) S.sel = null;
+    const u = JSON.parse(S.undo.pop());
+    if (Array.isArray(u)) S.hive.slots = u; else { S.hive.slots = u.slots; S.hive.size = u.size; }
+    if (S.sel != null && (S.sel >= size() || !S.hive.slots[S.sel].bee)) S.sel = null;
     renderAll();
     scheduleSave();
+  }
+
+  // ---------- hive size (unlocked slots, 1-50) ----------
+  async function setSize(n) {
+    n = Math.min(50, Math.max(1, Math.round(n)));
+    if (n === size()) return;
+    const lost = S.hive.slots.slice(n, size()).filter((s) => s.bee);
+    if (lost.length) {
+      const names = lost.map((s) => s.bee + " Bee");
+      const ok = await ask({ title: `Remove ${size() - n === 1 ? "slot " + size() : "slots " + (n + 1) + "–" + size()}?`, text: `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} will be taken out. Ctrl+Z undoes it.`, ok: "Remove", danger: true });
+      if (!ok) return;
+    }
+    snapshot();
+    for (let i = n; i < 50; i++) S.hive.slots[i] = {};
+    S.hive.size = n;
+    S.multi = new Set([...S.multi].filter((i) => i < n));
+    if (S.sel != null && S.sel >= n) S.sel = null;
+    changed();
+    layoutHive();
   }
 
   // ---------- render ----------
@@ -146,7 +167,10 @@
     renderHiveSelect();
     layoutHive();
     $("hv-pickbar").hidden = !S.picking;
-    $("hv-total").textContent = `${c.total}/${S.cat.slots}`;
+    $("hv-total").textContent = `${c.total}/${size()}`;
+    $("hv-size").textContent = size() + (size() === 1 ? " slot" : " slots");
+    $("hv-size-minus").disabled = size() <= 1;
+    $("hv-size-plus").disabled = size() >= 50;
     $("hv-count").textContent = c.total;
     $("hv-gifted").textContent = c.gifted;
     renderArt();
@@ -184,7 +208,7 @@
     $("hv-list").innerHTML = html || `<div class="hv-none">No bees match “${esc(S.q)}”.</div>`;
     $("hv-list").querySelectorAll(".hv-bee").forEach((el) => el.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      const name = el.dataset.bee, empties = S.hive.slots.map((x, k) => (x.bee ? -1 : k)).filter((k) => k >= 0), mine = S.hive.slots.map((x, k) => (x.bee === name ? k : -1)).filter((k) => k >= 0);
+      const name = el.dataset.bee, empties = S.hive.slots.map((x, k) => (x.bee || k >= size() ? -1 : k)).filter((k) => k >= 0), mine = S.hive.slots.map((x, k) => (x.bee === name ? k : -1)).filter((k) => k >= 0);
       menu(e.clientX, e.clientY, [
         { label: S.brush === name ? "Stop placing" : `Place ${name} Bee on clicks`, act: () => { S.brush = S.brush === name ? null : name; renderAll(); } },
         { label: `Fill all ${empties.length} empty slots`, act: () => bulk(empties, (s, i) => (S.hive.slots[i] = { bee: name, level: 1, gifted: false })), off: !empties.length },
@@ -201,7 +225,8 @@
   // slot 1 still bottom-left) so it fills wide windows. Cell contents are never rotated, so icons stay upright.
   const R = 50, HW = 2 * R, HH = Math.sqrt(3) * R;
   const hexPts = (r, rot = 0) => [0, 60, 120, 180, 240, 300].map((a) => `${(r * Math.cos(((a + rot) * Math.PI) / 180)).toFixed(2)},${(r * Math.sin(((a + rot) * Math.PI) / 180)).toFixed(2)}`).join(" ");
-  const dims = () => { const cols = S.cat.cols, rows = S.cat.slots / cols; return [HW + (cols - 1) * 0.75 * HW, HH * (rows + 0.5)]; };
+  const shown = () => Math.min(50, size() + (size() < 50 ? 1 : 0)); // unlocked slots + the "add slot" cell
+  const dims = () => { const cols = S.cat.cols, rows = Math.max(1, Math.ceil(shown() / cols)); return [HW + (cols - 1) * 0.75 * HW, HH * (rows + 0.5)]; };
   function cellPos(i) {
     const cols = S.cat.cols, c = i % cols, r = Math.floor(i / cols), [W, H] = dims();
     const x = R + c * 0.75 * HW, y = H - HH / 2 - r * HH - (c % 2 ? HH / 2 : 0);
@@ -241,6 +266,7 @@
     const outer = hexPts(R * 0.95, rot), inner = hexPts(R * 0.8, rot);
     let html = `<defs><clipPath id="hv-clip"><polygon points="${hexPts(R * 0.86, rot)}"/></clipPath></defs>`;
     S.hive.slots.forEach((s, i) => {
+      if (i >= size()) return;
       const [x, y] = cellPos(i);
       const k = s.bee && kind(s.bee), ic = s.bee && iconFor(s.bee);
       const cls = ["cell", s.bee ? "full" : "empty", s.gifted ? "gifted" : "", S.sel === i ? "sel" : "", S.multi.has(i) ? "multi" : "", pop === i ? "pop" : "",
@@ -257,8 +283,14 @@
       }
       html += `<title>Slot ${i + 1}${s.bee ? " · " + s.bee + " Bee · Lv " + (s.level || 1) + (s.gifted ? " · Gifted" : "") : " · empty"}</title></g></g>`;
     });
+    if (size() < 50) { // ghost cell to unlock the next slot
+      const [x, y] = cellPos(size());
+      html += `<g class="cell addslot" id="hv-addslot" transform="translate(${x.toFixed(2)},${y.toFixed(2)})"><g class="in"><polygon class="hx" points="${outer}"/><text class="plus">+</text><title>Add slot ${size() + 1}</title></g></g>`;
+    }
     svg.innerHTML = html;
-    svg.querySelectorAll(".cell").forEach((g) => {
+    const add = $("hv-addslot");
+    if (add) add.onclick = () => setSize(size() + 1);
+    svg.querySelectorAll(".cell:not(.addslot)").forEach((g) => {
       const i = +g.dataset.slot;
       dragSource(g, () => (S.hive.slots[i].bee ? { from: i } : null), (e) => clickCell(i, e));
       g.addEventListener("contextmenu", (e) => { e.preventDefault(); cellMenu(i, e); });
@@ -292,10 +324,10 @@
       for (const sl of S.hive.slots) if (sl.bee) { const k = kind(sl.bee); col[k.color]++; rar[k.rarity] = (rar[k.rarity] || 0) + 1; }
       const bar = c.total ? Object.entries(col).filter(([, n]) => n).map(([k, n]) => `<i class="c-${k}" style="flex:${n}" title="${COLORS[k]}: ${n}"></i>`).join("") : '<i class="c-none" style="flex:1"></i>';
       box.innerHTML = `<div class="hv-sum">
-        <div class="hv-k"><span>Bees</span><b>${c.total}<small>/${S.cat.slots}</small></b></div>
+        <div class="hv-k"><span>Bees</span><b>${c.total}<small>/${size()}</small></b></div>
         <div class="hv-k gold"><span>Gifted</span><b>${c.gifted}</b></div>
         <div class="hv-k"><span>Avg level</span><b>${c.total ? c.avg.toFixed(1) : "—"}</b></div>
-        <div class="hv-k"><span>Empty</span><b>${S.cat.slots - c.total}</b></div></div>
+        <div class="hv-k"><span>Empty</span><b>${size() - c.total}</b></div></div>
         <div class="label">Colors</div><div class="hv-bar">${bar}</div>
         <div class="hv-legend">${Object.entries(col).map(([k, n]) => `<span><i class="c-${k}"></i>${COLORS[k]} ${n}</span>`).join("")}</div>
         <div class="label">Rarity</div><div class="hv-rows">${S.cat.rarities.map((r) => `<div><span class="r-${r}">${RAR[r]}</span><b>${rar[r] || 0}</b></div>`).join("")}</div>
@@ -373,7 +405,7 @@
   function cellMenu(i, e) {
     const s = S.hive.slots[i];
     if (!s.bee) {
-      const empties = S.hive.slots.map((x, k) => (x.bee ? -1 : k)).filter((k) => k >= 0);
+      const empties = S.hive.slots.map((x, k) => (x.bee || k >= size() ? -1 : k)).filter((k) => k >= 0);
       return menu(e.clientX, e.clientY, [
         { label: "Add bee…", act: () => picker(i) },
         S.brush && { label: `Place ${S.brush} Bee`, act: () => place(i, S.brush) },
@@ -579,6 +611,13 @@
       switchTo(() => (l.length ? backend().HiveOpen(l[0].id) : backend().HiveNew("My hive")));
     };
     $("hv-undo").onclick = undo;
+    $("hv-size-minus").onclick = () => setSize(size() - 1);
+    $("hv-size-plus").onclick = () => setSize(size() + 1);
+    $("hv-size").onclick = async () => {
+      const v = await ask({ title: "Unlocked hive slots", text: "How many slots your hive has (1–50).", value: String(size()), ok: "Set" });
+      if (v != null && /^\d+$/.test(v.trim())) setSize(+v.trim());
+      else if (v != null) toast("Enter a number from 1 to 50", true);
+    };
     $("hv-clear").onclick = async () => {
       const n = S.hive.slots.filter((x) => x.bee).length;
       if (!n) return toast("This hive is already empty");

@@ -232,3 +232,14 @@ body.w-tiny #hv-body.showlist #hv-list-t{color:var(--accent)}
 .cell .lv text{font-family:"Fredoka",var(--font);font-weight:600;font-size:12px}
 .cell .ini{font-family:"Fredoka",var(--font);font-weight:600}
 #hv-svg text{stroke:none}
+/* unlocked-slot count + the "add slot" ghost cell */
+.hv-size{display:inline-flex;align-items:center;gap:0}
+.hv-size .ib{width:26px;height:26px}
+.hv-size-n{height:26px;padding:0 6px;border:0;background:none;color:var(--muted);font:600 calc(12px * var(--fs)) var(--font);border-radius:var(--r-sm);cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hv-size-n:hover{background:var(--hover);color:var(--text)}
+.cell.addslot{cursor:pointer}
+.cell.addslot .hx{fill:none;stroke:var(--line2);stroke-dasharray:6 6}
+.cell.addslot .plus{opacity:.55}
+.cell.addslot:hover .hx{stroke:var(--accent);fill:var(--accent-soft)}
+.cell.addslot:hover .plus{opacity:1}
+body.w-tiny .hv-size-n{padding:0 3px}

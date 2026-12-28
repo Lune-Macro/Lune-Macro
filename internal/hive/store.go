@@ -26,7 +26,8 @@ type Hive struct {
 	ID      string    `json:"id"`
 	Name    string    `json:"name"`
 	Updated time.Time `json:"updated"`
-	Slots   []Slot    `json:"slots"` // index 0 = slot 1 (bottom-left)
+	Slots   []Slot    `json:"slots"` // index 0 = slot 1 (bottom-left); always 50 long
+	Size    int       `json:"size"`  // unlocked slots, 1-50 (0 in old files = 50)
 }
 
 // Meta is a list entry for the hive picker.
@@ -38,8 +39,11 @@ type Meta struct {
 	Gifted  int       `json:"gifted"`
 }
 
-// Normalize makes a hive safe to save: exactly 50 slots, known bees only, sane values.
+// Normalize makes a hive safe to save: 50 slot entries, 1-50 unlocked, known bees only, sane values.
 func Normalize(h Hive) Hive {
+	if h.Size <= 0 || h.Size > Slots {
+		h.Size = Slots
+	}
 	if len(h.Slots) > Slots {
 		h.Slots = h.Slots[:Slots]
 	}
@@ -48,7 +52,7 @@ func Normalize(h Hive) Hive {
 	}
 	for i, s := range h.Slots {
 		k, ok := Lookup(s.Bee)
-		if !ok {
+		if !ok || i >= h.Size { // slots past the unlocked count stay empty
 			h.Slots[i] = Slot{}
 			continue
 		}
