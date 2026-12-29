@@ -46,6 +46,8 @@ type bot struct {
 	pack          vision.Filter
 	packPct       int
 	hiveConfirmed bool
+	lastBuffs     speedBuffs // last movement buffs read, to log changes
+	driftWarned   bool
 	shiftOn       bool        // Lune turned Shift Lock on and hasn't turned it off yet
 	shiftSeen     bool        // the Shift Lock icon has been seen, so its absence means it's off
 	why           string      // what this gather trip is for (a quest), for the Discord message
@@ -135,6 +137,60 @@ func (b *bot) parkMouse() { win.MouseMove(b.e.Rect.X+350, b.e.Rect.Y+b.offY+100)
 
 func (b *bot) moveSpeed() float64 { return b.cfg.Settings.MoveSpeed }
 
+// speedNow is the move speed right now: the one you entered, adjusted for the movement buffs on
+// screen when haste compensation is on.
+func (b *bot) speedNow() float64 {
+	ms := b.moveSpeed()
+	if !b.cfg.Settings.HasteComp {
+		return ms
+	}
+	area := b.grab(0, b.offY+buffAreaTop, b.e.Rect.W, buffAreaH)
+	if area == nil {
+		return ms
+	}
+	s := readBuffs(area)
+	if s != b.lastBuffs {
+		b.lastBuffs = s
+		if s.any() {
+			b.e.Log("info", fmt.Sprintf("Move speed with buffs: %.1f (%s)", buffedSpeed(ms, s), buffText(s)))
+		}
+	}
+	return buffedSpeed(ms, s)
+}
+
+// walk holds whatever is held for a number of tiles (4 studs each). With haste compensation on,
+// the buffs are read over and over and the distance is added up from the speed each time, like
+// Natro's Walk; otherwise it's a plain wait at your move speed.
+func (b *bot) walk(ctx context.Context, tiles float64, held map[string]bool) error {
+	if !b.cfg.Settings.HasteComp || tiles <= 0 {
+		return b.wait(ctx, tilesToTime(tiles, b.moveSpeed()), held)
+	}
+	need, dist := tiles*4, 0.0
+	v, last := b.speedNow(), time.Now()
+	for {
+		if ctx.Err() != nil {
+			return ErrStopped
+		}
+		if b.e.paused() {
+			if err := b.wait(ctx, time.Millisecond, held); err != nil {
+				return err
+			}
+			last = time.Now()
+		}
+		if left := time.Duration((need - dist) / v * float64(time.Second)); left <= 25*time.Millisecond {
+			return b.wait(ctx, left-time.Since(last), held) // the last bit at the current speed
+		}
+		time.Sleep(5 * time.Millisecond)
+		nv := b.speedNow()
+		now := time.Now()
+		dist += (v + nv) / 2 * now.Sub(last).Seconds()
+		v, last = nv, now
+		if dist >= need {
+			return nil
+		}
+	}
+}
+
 // wait sleeps d, pausing the clock while the macro is paused and re-pressing held keys afterwards.
 func (b *bot) wait(ctx context.Context, d time.Duration, held map[string]bool) error {
 	end := time.Now().Add(d)
@@ -214,7 +270,7 @@ func (b *bot) hold(tiles float64, keys ...string) error {
 		win.KeyDown(k)
 		held[k] = true
 	}
-	err := b.wait(b.ctx, tilesToTime(tiles, b.moveSpeed()), held)
+	err := b.walk(b.ctx, tiles, held)
 	win.KeyUp(keys...)
 	return err
 }
@@ -281,7 +337,7 @@ func (m *mover) Send(s string) error {
 }
 
 func (m *mover) Walk(tiles float64) error {
-	return m.b.wait(m.ctx, tilesToTime(tiles, m.b.moveSpeed()), m.held)
+	return m.b.walk(m.ctx, tiles, m.held)
 }
 
 func (m *mover) Sleep(ms float64) error {
@@ -912,6 +968,10 @@ func (b *bot) gather(p gatherPlan) (string, error) {
 		b.setShiftLock(true)
 		defer b.setShiftLock(false)
 	}
+	if p.fieldDrift && b.cfg.Gather.SprinklerType != "supreme" && !b.driftWarned {
+		b.driftWarned = true
+		b.e.Log("warn", "Field drift fix looks for the Supreme Saturator's blue, and your sprinkler is set to "+title(b.cfg.Gather.SprinklerType)+", so it may not find anything.")
+	}
 	resumes := b.e.resumeCount()
 	for reason == "" {
 		if time.Since(start)-paused >= limit {
@@ -978,6 +1038,11 @@ func (b *bot) gather(p gatherPlan) (string, error) {
 		if b.ctx.Err() != nil {
 			return "", ErrStopped
 		}
+		if reason == "" && p.fieldDrift {
+			if err := b.fixDrift(); err != nil {
+				return "", err
+			}
+		}
 	}
 	if rot != "" && p.turns > 0 { // turn the camera back
 		back := map[string]string{kRotLeft: kRotRight, kRotRight: kRotLeft}[rot]
@@ -986,6 +1051,86 @@ func (b *bot) gather(p gatherPlan) (string, error) {
 		}
 	}
 	return reason, nil
+}
+
+// fixDrift walks back towards the Supreme Saturator until it's in the middle of the screen
+// (Natro's nm_fieldDriftCompensation): holding the mouse so you keep collecting, at most 6 seconds,
+// and stopping if the saturator stays out of sight for half a second.
+func (b *bot) fixDrift() error {
+	r := b.e.Rect
+	box := driftBox(r.W, r.H)
+	find := func() (int, int, bool) {
+		img := b.grab(0, b.offY+driftTop, r.W, r.H-b.offY-driftTop)
+		if img == nil {
+			return 0, 0, false
+		}
+		p, ok := locateSaturator(img)
+		return p.X, driftTop + p.Y, ok // Natro's coordinates: x in the client, y from the top offset
+	}
+	x, y, ok := find()
+	if !ok {
+		return nil
+	}
+	dx, dy := driftDir(x, y, box)
+	if dx == 0 && dy == 0 {
+		return nil
+	}
+	keyH := map[int]string{-1: kLeft, 1: kRight}
+	keyV := map[int]string{-1: kFwd, 1: kBack}
+	held := map[string]bool{}
+	press := func() {
+		for _, k := range []string{keyH[dx], keyV[dy]} {
+			if k != "" && !held[k] {
+				win.KeyDown(k)
+				held[k] = true
+			}
+		}
+	}
+	releaseAll := func() {
+		for k := range held {
+			win.KeyUp(k)
+		}
+		held = map[string]bool{}
+	}
+	win.MouseDown()
+	defer win.MouseUp()
+	defer releaseAll()
+	press()
+	start := time.Now()
+	for i := 0; i < 300; i++ {
+		// let go of an axis once the saturator has crossed into the box on it
+		if (dx == -1 && x >= box.Min.X) || (dx == 1 && x <= box.Max.X) {
+			win.KeyUp(keyH[dx])
+			delete(held, keyH[dx])
+			dx = 0
+		}
+		if (dy == -1 && y >= box.Min.Y) || (dy == 1 && y <= box.Max.Y) {
+			win.KeyUp(keyV[dy])
+			delete(held, keyV[dy])
+			dy = 0
+		}
+		if dx == 0 && dy == 0 {
+			break
+		}
+		if err := b.wait(b.ctx, 20*time.Millisecond, held); err != nil {
+			return err
+		}
+		if x, y, ok = find(); !ok { // lost it (a token or bee in the way): wait a moment
+			releaseAll()
+			for j := 0; j < 25 && !ok; j++ {
+				if err := b.wait(b.ctx, 20*time.Millisecond, nil); err != nil {
+					return err
+				}
+				x, y, ok = find()
+			}
+			if !ok {
+				break
+			}
+			press()
+		}
+	}
+	b.e.Log("info", fmt.Sprintf("Field drift: walked back to the saturator (%.1fs)", time.Since(start).Seconds()))
+	return nil
 }
 
 // goHome returns to the hive after gathering, then converts.

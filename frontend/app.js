@@ -321,6 +321,7 @@ function renderSlots() {
         <label>Minutes<input type="number" min="1" max="240" data-path="gather.slots.${i}.minutes" data-type="int"></label>
         <label>Bag %<input type="number" min="5" max="100" data-path="gather.slots.${i}.backpack" data-type="int"></label>
         ${(gatherInfo.digi || []).some((n) => n.toLowerCase() === String(pat).toLowerCase()) ? `<label class="slot-chk" title="This pattern can pause over Digital Bee tokens so they get collected (Kettle's digi stops). Slightly shorter walks."><span>Digi stops</span><span class="chk-row"><input type="checkbox" data-path="gather.slots.${i}.digi_stops"> Stop over Digital Bee tokens</span></label>` : ""}
+        <label class="slot-chk" title="After each pattern loop, walk back towards the Supreme Saturator's blue so you don't drift off the field. Needs the Supreme Saturator."><span>Field drift</span><span class="chk-row"><input type="checkbox" data-path="gather.slots.${i}.field_drift"> Walk back to the saturator</span></label>
       </div>
       <div class="slot-bar">
         <button class="btn ghost sm" data-more="${i}" aria-expanded="${slotMore.has(i)}">${slotMore.has(i) ? "Fewer options" : "More options"}</button>
@@ -505,7 +506,7 @@ async function flushAll() {
 window.LuneApp.flushAll = flushAll;
 
 function previewConfig() { // browser preview only (no Go backend); same shape as config.Defaults()
-  const slot = { field: "None", mode: "pattern", pattern: "default", size: "default", minutes: 10, backpack: 95, reps: 0, camera: "default", turns: 0, sprinkler: "default", sprinkler_dist: 0, invert_fb: "default", invert_lr: "default", return: "default", shift_lock: "default", digi_stops: false };
+  const slot = { field: "None", mode: "pattern", pattern: "default", size: "default", minutes: 10, backpack: 95, reps: 0, camera: "default", turns: 0, sprinkler: "default", sprinkler_dist: 0, invert_fb: "default", invert_lr: "default", return: "default", shift_lock: "default", digi_stops: false, field_drift: false };
   return { version: 1, gather: { slots: [{ ...slot, field: "Pine Tree" }, { ...slot }, { ...slot }], return: "walk", sprinkler: "default", sprinkler_type: "basic", travel: "walk", hive_bees: 50 }, quests: { spirit: false, polar: false, black: false, brown: false, riley: false, bucko: false, honey: false, order: "spirit_first" }, collect: { clock: true, wealth_shrine: false, dispensers: true, ant_pass: false, boosters: false, shrine_item: "Treat", shrine_amount: 15000 }, kill: { ladybugs: false, rhinos: false, spider: false, mantis: false, scorpions: false, werewolf: false }, webhook: { url: "", every_min: 5, screenshots: true, ping_user: "", quest_pings: true, name: "", avatar: "" }, settings: { hive_slot: 1, move_speed: 28, key_delay_ms: 20, accent: "#F7A52F", ui_scale: 100, hive_orient: "vertical", last_tab: "", log_limit: 1000, auto_backup: true, profile: "", reopen_last: true, window_size: "compact", stay_on_top: false }, hotkeys: { start: "F1", pause: "F2", stop: "F3" } };
 }
 window.LuneApp.previewConfig = previewConfig;

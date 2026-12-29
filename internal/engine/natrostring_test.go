@@ -46,7 +46,7 @@ func TestNatroStringRoundTrip(t *testing.T) {
 
 func TestNatroStringNotes(t *testing.T) {
 	s, notes, err := ParseSlotString(`{"Name":"rose","Pattern":"NoSuchPattern","ReturnType":"Rejoin","DriftCheck":1}`)
-	if err != nil || s.Field != "Rose" || s.Pattern != "default" || s.Return != "reset" || len(notes) != 3 {
+	if err != nil || s.Field != "Rose" || s.Pattern != "default" || s.Return != "reset" || !s.FieldDrift || len(notes) != 2 {
 		t.Fatal(s, notes, err)
 	}
 	if _, _, err := ParseSlotString(`{"Name":"Moon"}`); err == nil {

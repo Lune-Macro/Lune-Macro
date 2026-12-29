@@ -64,7 +64,7 @@ func SlotString(s config.Slot, cfg config.Config) (string, error) {
 	b2i := map[bool]int{true: 1, false: 0}
 	shift := b2i[p.shiftLock]
 	out, err := json.Marshal(natroSettings{
-		Name: s.Field, Pattern: p.pattern, PatternInvertFB: b2i[p.invertFB], PatternInvertLR: b2i[p.invertLR],
+		Name: s.Field, Pattern: p.pattern, DriftCheck: b2i[p.fieldDrift], PatternInvertFB: b2i[p.invertFB], PatternInvertLR: b2i[p.invertLR],
 		PatternReps: p.reps, PatternShift: shift, PatternSize: size, ReturnType: titleWords(ret),
 		RotateDirection: titleWords(cam), RotateTimes: float64(p.turns), SprinklerDist: p.dist,
 		SprinklerLoc: titleWords(p.sprinkler), UntilMins: float64(p.minutes), UntilPack: float64(p.until),
@@ -189,8 +189,8 @@ func ParseSlotString(str string) (s config.Slot, notes []string, err error) {
 		s.Return = "reset"
 		notes = append(notes, "Lune can't rejoin to get home, so it'll reset instead.")
 	}
-	if v, ok := num("DriftCheck"); ok && v != 0 {
-		notes = append(notes, "Drift check isn't in Lune yet, so it's skipped.")
+	if v, ok := num("DriftCheck"); ok {
+		s.FieldDrift = v != 0
 	}
 	return s, notes, nil
 }

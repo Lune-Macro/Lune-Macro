@@ -270,3 +270,18 @@ func (f *Filter) Add(v int) int {
 
 // Reset forgets the history.
 func (f *Filter) Reset() { f.samples = nil }
+
+// NeedlePixel is one opaque pixel of a needle.
+type NeedlePixel struct {
+	X, Y    int
+	R, G, B uint8
+}
+
+// Pixels lists the needle's opaque pixels (for tests that draw a needle onto a picture).
+func (n *Needle) Pixels() []NeedlePixel {
+	out := make([]NeedlePixel, len(n.px))
+	for i, p := range n.px {
+		out[i] = NeedlePixel{p.x, p.y, p.r, p.g, p.b}
+	}
+	return out
+}

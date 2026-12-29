@@ -35,6 +35,7 @@ type Slot struct {
 	Return        string `json:"return"`         // default (use the gather setting) | walk | reset
 	ShiftLock     string `json:"shift_lock"`     // default | on | off: gather with Roblox's Shift Lock on
 	DigiStops     bool   `json:"digi_stops"`     // patterns that support it (Kettle) pause over Digital Bee tokens
+	FieldDrift    bool   `json:"field_drift"`    // walk back to the Supreme Saturator after each pattern loop
 }
 
 // PatternExists says whether a gather pattern name is known. The patterns package replaces it so
@@ -106,6 +107,7 @@ type Config struct {
 	Settings struct {
 		HiveSlot   int     `json:"hive_slot"`
 		MoveSpeed  float64 `json:"move_speed"` // exact in-game movement speed, e.g. 33.35
+		HasteComp  bool    `json:"haste_comp"` // time walks from the buffs on screen (haste, coconut haste...)
 		KeyDelayMs int     `json:"key_delay_ms"`
 		Accent     string  `json:"accent"`
 		UIScale    int     `json:"ui_scale"`    // interface size in percent (90-175)
@@ -159,7 +161,7 @@ func Defaults() Config {
 	c.Webhook.EveryMin, c.Webhook.Screenshots, c.Webhook.QuestPings = 5, true, true
 	c.Settings.HiveSlot, c.Settings.MoveSpeed, c.Settings.KeyDelayMs, c.Settings.Accent = 1, 28, 20, "#F7A52F"
 	c.Settings.UIScale, c.Settings.HiveOrient, c.Settings.LogLimit, c.Settings.AutoBackup, c.Settings.ReopenLast = 100, "vertical", 1000, true, true
-	c.Settings.WinSize, c.Settings.OnTop = "compact", false
+	c.Settings.WinSize, c.Settings.OnTop, c.Settings.HasteComp = "compact", false, true
 	c.Hotkeys.Start, c.Hotkeys.Pause, c.Hotkeys.Stop = "F1", "F2", "F3"
 	return c
 }

@@ -19,7 +19,7 @@ async def main():
     await pg.wait_for_timeout(400)
     ck('no paste box', not await pg.is_visible('#dlg-in'))
     ck('applied', await pg.eval_on_selector('[data-path="gather.slots.0.pattern"]','e=>e.value')=='Snake' and await pg.eval_on_selector('[data-path="gather.slots.0.sprinkler_dist"]','e=>e.value')=='7')
-    ck('note in log/toast', 'Drift check' in await pg.inner_text('body'))
+    ck('note in log/toast', 'reset instead' in await pg.inner_text('body'))
     el=await pg.query_selector('#slots'); await el.scroll_into_view_if_needed(); await pg.screenshot(path='/tmp/slot.png')
     ck('no errors', not errs); print(errs[:3]); print(sum(R),'/',len(R)); await b.close()
 asyncio.run(main())
