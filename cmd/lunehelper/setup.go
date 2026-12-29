@@ -262,7 +262,7 @@ func (b *Bot) setupCommands() []*Command {
 		{Name: "config", Desc: "View and change the bot's settings", Category: "Setup", Perm: PermAdmin, Protected: true,
 			Options: []*discordgo.ApplicationCommandOption{
 				sub("show", "Show the current settings"),
-				sub("general", "General settings", optStr("prefix", "Message command prefix (e.g. ! or ?)", false), optStr("invite", "Invite link for /invite", false),
+				sub("general", "General settings", optStr("prefix", "Message command prefix (e.g. , or !)", false), optStr("invite", "Invite link for /invite", false),
 					optChan("starboard", "Starboard channel", false, discordgo.ChannelTypeGuildText), optInt("star_threshold", "Stars needed for the starboard", false, 1, 100),
 					optChan("member_count", "Voice channel to rename \"Members: N\"", false, discordgo.ChannelTypeGuildVoice)),
 				sub("ignore", "Make the bot ignore (or stop ignoring) a channel, role or user entirely", optChan("channel", "Channel", false), optRole("role", "Role", false), optUser("user", "User", false)),
@@ -275,6 +275,25 @@ func (b *Bot) setupCommands() []*Command {
 				sub("import", "Load settings from an exported file", optFile("file", "An exported settings file", true)),
 			},
 			Run: b.cmdConfig},
+		{Name: "prefix", Desc: "Show or change the prefix for message commands", Category: "Setup", Protected: true,
+			Options: []*discordgo.ApplicationCommandOption{optStr("new", "The new prefix, 1-5 characters (admins only)", false)},
+			Run: func(c *Ctx) error {
+				p := c.Str("new")
+				if p == "" {
+					g := c.Cfg()
+					return c.Info(fmt.Sprintf("The prefix is `%s`, so `%sav` works like `/avatar`. Mentioning the bot works too.", g.Prefix, g.Prefix))
+				}
+				if !c.B.isAdminCtx(c) {
+					return c.Fail("Only admins can change the prefix.")
+				}
+				if err := checkPrefix(p); err != nil {
+					return c.Fail(capFirst(err.Error()) + ".")
+				}
+				if _, err := c.B.editConfig(c, "Changed the prefix to "+p, func(g *GuildConfig) error { g.Prefix, g.PrefixSet = p, true; return nil }); err != nil {
+					return err
+				}
+				return c.Ok(fmt.Sprintf("The prefix is now `%s`. Try `%shelp`.", p, p))
+			}},
 		{Name: "alias", Desc: "Extra names for commands (e.g. /whois for /userinfo)", Category: "Setup", Perm: PermAdmin, Protected: true,
 			Options: []*discordgo.ApplicationCommandOption{
 				sub("add", "Add an alias", optStr("name", "The new name (e.g. whois)", true), &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "command", Description: "The command it runs", Required: true, Autocomplete: true}),
@@ -380,10 +399,10 @@ func (b *Bot) cmdConfig(c *Ctx) error {
 	case "general":
 		_, err := b.editConfig(c, "Changed general settings", func(g *GuildConfig) error {
 			if p := c.Str("prefix"); p != "" {
-				if len(p) > 5 || strings.ContainsAny(p, " \n") {
-					return fmt.Errorf("the prefix should be 1-5 characters with no spaces")
+				if err := checkPrefix(p); err != nil {
+					return err
 				}
-				g.Prefix = p
+				g.Prefix, g.PrefixSet = p, true
 			}
 			if c.Has("invite") {
 				g.InviteURL = c.Str("invite")
@@ -639,6 +658,17 @@ func (b *Bot) cmdAlias(c *Ctx) error {
 			return c.Info("The usual aliases are already there.")
 		}
 		return c.Ok("Added: " + strings.Join(added, ", "))
+	}
+	return nil
+}
+
+// checkPrefix: 1-5 characters, no spaces, and not something that would catch normal chat.
+func checkPrefix(p string) error {
+	if len([]rune(p)) > 5 || strings.ContainsAny(p, " \n\t") {
+		return fmt.Errorf("the prefix should be 1-5 characters with no spaces")
+	}
+	if strings.HasPrefix(p, "<") || strings.HasPrefix(p, "/") {
+		return fmt.Errorf("the prefix can't start with < or / (those are mentions and Discord's own commands)")
 	}
 	return nil
 }

@@ -9,7 +9,8 @@ import (
 // GuildConfig is everything an admin can set for one server. It's stored as one record, cached in
 // memory, and changed only through Bot.EditConfig so changes are saved and logged.
 type GuildConfig struct {
-	Prefix     string   `json:"prefix"`      // for message commands ("!" by default; "@Lune" always works)
+	Prefix     string   `json:"prefix"`      // for message commands ("," by default; "@Lune" always works)
+	PrefixSet  bool     `json:"prefix_set"`  // an admin chose the prefix (older versions saved "!" as the default)
 	StaffRoles []string `json:"staff_roles"` // roles that count as moderators, besides Discord's own permissions
 	AdminRoles []string `json:"admin_roles"` // roles that can change the bot's settings, besides Manage Server
 
@@ -136,7 +137,7 @@ type AutoResponder struct {
 // channels it needs are set, except safe automod basics.
 func DefaultConfig() GuildConfig {
 	return GuildConfig{
-		Prefix:  "!",
+		Prefix:  ",",
 		Help:    HelpConfig{Enabled: true, CooldownS: 600, ChannelQuietS: 120, Version: 2, Sensitivity: sensNormal, Responses: map[string]string{}},
 		Automod: DefaultAutomod(),
 		Regex:   []RegexRule{},
@@ -160,8 +161,8 @@ func DefaultConfig() GuildConfig {
 // fill gives a config read from an older version the settings it didn't have yet.
 func (c *GuildConfig) fill() {
 	d := DefaultConfig()
-	if c.Prefix == "" {
-		c.Prefix = d.Prefix
+	if c.Prefix == "" || (c.Prefix == "!" && !c.PrefixSet) {
+		c.Prefix = d.Prefix // "!" was the old default: move servers that never changed it to ","
 	}
 	if c.CmdPerms == nil {
 		c.CmdPerms = map[string]string{}

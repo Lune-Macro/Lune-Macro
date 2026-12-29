@@ -334,15 +334,15 @@ func TestE2EModeration(t *testing.T) {
 
 	// message command version, with a prefix
 	f.reset()
-	say(b, userBob, "!warnings <@"+userAlice+">")
+	say(b, userBob, ",warnings <@"+userAlice+">")
 	if len(f.find("POST", "/channels/"+chanGeneral+"/messages")) != 1 {
-		t.Fatalf("!warnings didn't answer:\n%s", f.dump())
+		t.Fatalf(",warnings didn't answer:\n%s", f.dump())
 	}
 }
 
 func TestE2EAvatarShortcuts(t *testing.T) {
 	b, f := e2eBot(t)
-	for _, text := range []string{"<@" + botID + "> av <@" + userBob + ">", "<@" + botID + "> av", "<@" + botID + "> pfp", "<@" + botID + "> avatar <@" + userBob + ">", "!av"} {
+	for _, text := range []string{"<@" + botID + "> av <@" + userBob + ">", "<@" + botID + "> av", "<@" + botID + "> pfp", "<@" + botID + "> avatar <@" + userBob + ">", ",av"} {
 		f.reset()
 		b.cd.mu.Lock()
 		b.cd.m = nil
@@ -520,7 +520,7 @@ func TestE2EAliasesAndSetup(t *testing.T) {
 		t.Fatalf("/whois didn't run /userinfo:\n%s", f.dump())
 	}
 	f.reset()
-	say(b, userAlice, "!whois")
+	say(b, userAlice, ",whois")
 	if len(f.find("POST", "/channels/"+chanGeneral+"/messages")) != 1 {
 		t.Fatalf("!whois didn't work:\n%s", f.dump())
 	}
@@ -702,7 +702,7 @@ func TestE2EPrefixCommands(t *testing.T) {
 		}
 	}
 	// staff commands with the prefix: purge asks to confirm, then deletes
-	say(b, userBob, "!purge 5")
+	say(b, userBob, ",purge 5")
 	if p := f.find("POST", "/channels/"+chanGeneral+"/messages"); len(p) != 1 || !strings.Contains(p[0].Raw, "cf:") {
 		t.Fatalf("!purge didn't ask:\n%s", f.dump())
 	}
@@ -718,7 +718,7 @@ func TestE2EPrefixCommands(t *testing.T) {
 	}
 	// a member can't use staff commands this way either
 	f.reset()
-	say(b, userAlice, "!purge 5")
+	say(b, userAlice, ",purge 5")
 	if p := f.find("POST", "/channels/"+chanGeneral+"/messages"); len(p) != 1 || !strings.Contains(p[0].Raw, "permission") {
 		t.Fatalf("member ran !purge:\n%s", f.dump())
 	}
@@ -730,15 +730,57 @@ func TestE2EPrefixCommands(t *testing.T) {
 		t.Fatalf("@Lune helpdetect sensitivity high didn't apply:\n%s", f.dump())
 	}
 	f.reset()
-	say(b, ownerID, "!helpdetect settings on 1 1")
+	say(b, ownerID, ",helpdetect settings on 1 1")
 	if g := b.cfg.get(guildID); g.Help.CooldownS != 1 || g.Help.ChannelQuietS != 1 || !g.Help.Enabled {
 		t.Fatalf("!helpdetect settings on 1 1: %+v\n%s", g.Help, f.dump())
 	}
 	// forms can't open from a message: it says so instead of failing silently
 	f.reset()
 	_, _ = b.cfg.edit(guildID, func(g *GuildConfig) error { g.BugChannel = chanStaff; return nil })
-	say(b, userAlice, "!report")
+	say(b, userAlice, ",report")
 	if p := f.find("POST", "/channels/"+chanGeneral+"/messages"); len(p) != 1 || !strings.Contains(p[0].Raw, "slash command") {
 		t.Fatalf("!report:\n%s", f.dump())
+	}
+}
+
+func TestE2EPrefix(t *testing.T) {
+	b, f := e2eBot(t)
+	if b.cfg.get(guildID).Prefix != "," {
+		t.Fatal("default prefix isn't ,")
+	}
+	say(b, userAlice, ",prefix")
+	if p := f.find("POST", "/channels/"+chanGeneral+"/messages"); len(p) != 1 || !strings.Contains(p[0].Raw, "The prefix is") {
+		t.Fatalf(",prefix:\n%s", f.dump())
+	}
+	f.reset()
+	b.cd.m = nil
+	slash(b, userAlice, "prefix", opt("new", "?"))
+	if b.cfg.get(guildID).Prefix != "," || !strings.Contains(responses(f), "Only admins") {
+		t.Fatal("a member changed the prefix")
+	}
+	slash(b, ownerID, "prefix", opt("new", "!"))
+	if g := b.cfg.get(guildID); g.Prefix != "!" || !g.PrefixSet {
+		t.Fatalf("prefix not changed: %+v", g.Prefix)
+	}
+	f.reset()
+	say(b, userAlice, "!av")
+	if len(f.find("POST", "/channels/"+chanGeneral+"/messages")) != 1 {
+		t.Fatal("new prefix doesn't work")
+	}
+	f.reset()
+	b.cd.m = nil
+	say(b, userAlice, ",av")
+	if len(f.find("POST", "/channels/"+chanGeneral+"/messages")) != 0 {
+		t.Fatal("old prefix still works")
+	}
+	slash(b, ownerID, "prefix", opt("new", "/x"))
+	if b.cfg.get(guildID).Prefix != "!" {
+		t.Fatal("accepted a / prefix")
+	}
+	// servers still on the old default move to ","; a chosen "!" stays
+	_ = b.st.Put([]string{"config"}, "old1", map[string]any{"prefix": "!"})
+	_ = b.st.Put([]string{"config"}, "old2", map[string]any{"prefix": "!", "prefix_set": true})
+	if b.cfg.get("old1").Prefix != "," || b.cfg.get("old2").Prefix != "!" {
+		t.Fatal("old prefix migration")
 	}
 }
