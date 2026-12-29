@@ -68,7 +68,7 @@ function renderErrors() {
 const STATE_IC = {
   running: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
   paused: '<circle cx="12" cy="12" r="8"/><path d="M10 9.5v5M14 9.5v5"/>',
-  stopped: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
+  stopped: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>', // shown as "Ready"
   starting: '<path d="M20 12a8 8 0 1 1-5.6-7.6"/>',
   stopping: '<circle cx="12" cy="12" r="8"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/>',
   error: '<path d="M12 4.5l8.5 15h-17z"/><path d="M12 10v4M12 17h.01"/>',
@@ -101,7 +101,7 @@ const app = {
     const prevState = app.state;
     app.state = s; app.why = s === "error" ? String(why || "The macro stopped on an error.") : "";
     timer(s === "starting" ? "stopped" : s === "stopping" || s === "error" ? "stopped" : s);
-    const names = { stopped: "Stopped", starting: "Starting…", running: "Running", paused: "Paused", stopping: "Stopping…", error: "Error" };
+    const names = { stopped: "Ready", starting: "Starting…", running: "Running", paused: "Paused", stopping: "Stopping…", error: "Error" };
     const hk = cfg ? cfg.hotkeys : { start: "F1", pause: "F2", stop: "F3" };
     $id("dot").className = "dot " + s;
     const ic = $id("st-ic");
@@ -113,7 +113,7 @@ const app = {
       starting: "Finding Roblox and getting ready…",
       stopping: "Letting go of keys and saving your honey…",
       error: app.why + " (click to open the log)",
-      stopped: `Press Start or ${hk.start} with Bee Swarm open.`,
+      stopped: `Ready. Press Start or ${hk.start} with Bee Swarm open.`,
     }[s];
     const stx = $id("state-text");
     stx.textContent = names[s];

@@ -99,7 +99,7 @@ async def main():
     s = await state('paused'); ck('paused: one Resume (F2), Start not a second Resume', s['bar'] == 'Paused' and s['pauseL'] == 'Resume' and not s['pause'] and s['start'] and s['startL'] == 'Start')
     s = await state('running'); ck('resumed', s['bar'] == 'Running' and s['pauseL'] == 'Pause')
     s = await state('stopping'); ck('stopping: nothing to press', s['bar'] == 'Stopping…' and s['start'] and s['stop'] and s['pause'] and 'stopping' in s['ic'])
-    s = await state('stopped'); ck('stopped', s['bar'] == 'Stopped' and not s['start'] and s['stop'] and s['pause'])
+    s = await state('stopped'); ck('stopped shows Ready with the moon icon', s['bar'] == 'Ready' and 'M19 14.5' in s['ic'] and not s['start'] and s['stop'] and s['pause'])
     s = await state('starting'); s = await state('error', "Roblox isn't open. Open Bee Swarm Simulator and press Start again.")
     ck('error: label, icon, reason in tooltip and a toast, Start again', s['bar'] == 'Error' and "Roblox isn't open" in s['tip'] and 'error' in s['ic'] and s['startL'] == 'Start again' and not s['start'] and "Roblox isn't open" in await pg.evaluate('document.body.innerText'))
     icons = {}
