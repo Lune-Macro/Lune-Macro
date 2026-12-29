@@ -438,7 +438,7 @@ func TestConfigCacheAndOldConfigs(t *testing.T) {
 	// a config saved by an older version, missing newer settings
 	_ = b.st.Put([]string{"config"}, "old", map[string]any{"prefix": "?", "help_channel": "55"})
 	g := b.cfg.get("old")
-	if g.Prefix != "?" || g.HelpChannel != "55" || g.Automod.Rules["spam"] == nil || g.Help.CooldownMin == 0 || g.CmdPerms == nil {
+	if g.Prefix != "?" || g.HelpChannel != "55" || g.Automod.Rules["spam"] == nil || g.Help.CooldownS == 0 || g.CmdPerms == nil {
 		t.Fatalf("old config not filled in: %+v", g.Automod.Rules)
 	}
 	// edit saves, and a failed edit changes nothing

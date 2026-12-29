@@ -60,7 +60,8 @@ type LogConfig struct {
 
 type HelpConfig struct {
 	Enabled       bool       `json:"enabled"`
-	CooldownMin   int        `json:"cooldown_min"`    // per user
+	CooldownMin   int        `json:"cooldown_min"`    // older versions: per-user cooldown in minutes (read once into CooldownS)
+	CooldownS     int        `json:"cooldown_s"`      // per user, seconds
 	ChannelQuietS int        `json:"channel_quiet_s"` // don't answer the same rule twice in a channel within this
 	Rules         []HelpRule `json:"rules"`
 	Ignore        Ignore     `json:"ignore"`
@@ -136,7 +137,7 @@ type AutoResponder struct {
 func DefaultConfig() GuildConfig {
 	return GuildConfig{
 		Prefix:  "!",
-		Help:    HelpConfig{Enabled: true, CooldownMin: 10, ChannelQuietS: 120, Version: 2, Sensitivity: sensNormal, Responses: map[string]string{}},
+		Help:    HelpConfig{Enabled: true, CooldownS: 600, ChannelQuietS: 120, Version: 2, Sensitivity: sensNormal, Responses: map[string]string{}},
 		Automod: DefaultAutomod(),
 		Regex:   []RegexRule{},
 		Welcome: WelcomeConfig{
@@ -168,8 +169,11 @@ func (c *GuildConfig) fill() {
 	if c.Cooldowns == nil {
 		c.Cooldowns = map[string]int{}
 	}
-	if c.Help.CooldownMin == 0 {
-		c.Help.CooldownMin = d.Help.CooldownMin
+	if c.Help.CooldownS == 0 {
+		c.Help.CooldownS = d.Help.CooldownS
+		if c.Help.CooldownMin > 0 {
+			c.Help.CooldownS = c.Help.CooldownMin * 60
+		}
 	}
 	if c.Help.ChannelQuietS == 0 {
 		c.Help.ChannelQuietS = d.Help.ChannelQuietS

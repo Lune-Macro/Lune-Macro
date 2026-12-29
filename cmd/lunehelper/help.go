@@ -139,16 +139,16 @@ func (b *Bot) helpDetect(m *discordgo.Message, g GuildConfig, parent string) {
 		return
 	}
 	// the same message again (copy-paste, spam) is never answered twice
-	if b.hmem.repeat(m.GuildID, m.Author.ID, m.Content, now) {
+	if b.hmem.repeat(m.GuildID, m.Author.ID, m.Content, now, repeatWindow(h)) {
 		return
 	}
-	if b.hcd.hit("u"+m.GuildID+m.Author.ID, time.Duration(h.CooldownMin)*time.Minute) > 0 {
+	if b.hcd.hit("u"+m.GuildID+m.Author.ID, time.Duration(h.CooldownS)*time.Second) > 0 {
 		return
 	}
 	if b.hcd.hit("c"+m.ChannelID+d.Category, time.Duration(h.ChannelQuietS)*time.Second) > 0 {
 		return
 	}
-	if b.hcd.hit("ch"+m.ChannelID, 20*time.Second) > 0 { // never flood one channel
+	if b.hcd.hit("ch"+m.ChannelID, min(20*time.Second, time.Duration(h.ChannelQuietS)*time.Second)) > 0 { // never flood one channel
 		return
 	}
 	text := fillTemplate(helpResponse(h, d.Category), b.helpVars(g, m.Author.ID))
@@ -387,8 +387,8 @@ func (b *Bot) helpCommands() []*Command {
 				sub("test", "Check whether a message would be detected", optStr("message", "A sample message", true),
 					optBool("context", "Pretend they mentioned Lune just before", false)),
 				sub("settings", "Turn detection on/off and set cooldowns", optBool("enabled", "Detection on", false),
-					optInt("user_cooldown", "Minutes before answering the same person again", false, 1, 1440),
-					optInt("channel_quiet", "Seconds before the same kind of answer in the same channel", false, 10, 3600),
+					optInt("user_cooldown", "Seconds before answering the same person again (default 600)", false, 1, 86400),
+					optInt("channel_quiet", "Seconds before the same kind of answer in the same channel (default 120)", false, 1, 3600),
 					optBool("answer_staff", "Answer staff too (off by default; handy for testing)", false)),
 				sub("sensitivity", "How much context vague messages need", optStr("level", "Low, normal or high", true, sensLow, sensNormal, sensHigh)),
 				sub("add", "Add your own phrase (or regex) on top of the built-in ones",
@@ -431,8 +431,8 @@ func (b *Bot) cmdHelpDetect(c *Ctx) error {
 				disabledPhrases++
 			}
 		}
-		e := Embed(colLune, "Help detection", fmt.Sprintf("Detection is %s. Help channel: %s.\nSensitivity: **%s**. Cooldown: %d min per person, %ds per channel. Staff: %s.",
-			state, chanOr(g.HelpChannel), h.Sensitivity, h.CooldownMin, h.ChannelQuietS, map[bool]string{true: "answered", false: "not answered"}[h.AnswerStaff]))
+		e := Embed(colLune, "Help detection", fmt.Sprintf("Detection is %s. Help channel: %s.\nSensitivity: **%s**. Cooldown: %s per person, %s per channel. Staff: %s.",
+			state, chanOr(g.HelpChannel), h.Sensitivity, durText(time.Duration(h.CooldownS)*time.Second), durText(time.Duration(h.ChannelQuietS)*time.Second), map[bool]string{true: "answered", false: "not answered"}[h.AnswerStaff]))
 		if g.HelpChannel == "" {
 			e.Description += "\n\n**Pick a help channel in `/setup` to turn it on.**"
 		}
@@ -486,7 +486,7 @@ func (b *Bot) cmdHelpDetect(c *Ctx) error {
 				g.Help.Enabled = c.Bool("enabled", true)
 			}
 			if c.Has("user_cooldown") {
-				g.Help.CooldownMin = c.Int("user_cooldown", 10)
+				g.Help.CooldownS = c.Int("user_cooldown", 600)
 			}
 			if c.Has("channel_quiet") {
 				g.Help.ChannelQuietS = c.Int("channel_quiet", 120)

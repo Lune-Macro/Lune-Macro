@@ -665,13 +665,20 @@ func (hm *helpMemory) staffBusy(guild, channel, user string, now time.Time) bool
 	return now.Sub(hm.staff[guild+"/"+channel+"/"+user]) < staffBusyFor
 }
 
-// repeat says whether this person already sent this same message recently (and records it).
-func (hm *helpMemory) repeat(guild, user, text string, now time.Time) bool {
+// repeatWindow is how long the same message from the same person isn't answered again: six times
+// the per-person cooldown, between that cooldown and an hour (short cooldowns are for testing).
+func repeatWindow(h HelpConfig) time.Duration {
+	cd := time.Duration(h.CooldownS) * time.Second
+	return min(max(cd*6, cd), repeatFor)
+}
+
+// repeat says whether this person already sent this same message within window (and records it).
+func (hm *helpMemory) repeat(guild, user, text string, now time.Time, window time.Duration) bool {
 	sum := sha1.Sum([]byte(strings.Join(tokenize(text), " ")))
 	k := guild + "/" + user + "/" + hex.EncodeToString(sum[:8])
 	hm.mu.Lock()
 	defer hm.mu.Unlock()
-	if now.Sub(hm.seen[k]) < repeatFor {
+	if now.Sub(hm.seen[k]) < window {
 		return true
 	}
 	hm.seen[k] = now

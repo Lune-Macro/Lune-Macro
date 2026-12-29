@@ -396,7 +396,7 @@ func TestHelpMemory(t *testing.T) {
 	if !hm.staffBusy("g", "c", "u", now.Add(time.Minute)) || hm.staffBusy("g", "c", "u", now.Add(5*time.Minute)) {
 		t.Fatal("staff engagement")
 	}
-	if hm.repeat("g", "u", "lune broke", now) || !hm.repeat("g", "u", "Lune  broke!!", now.Add(time.Minute)) {
+	if hm.repeat("g", "u", "lune broke", now, time.Hour) || !hm.repeat("g", "u", "Lune  broke!!", now.Add(time.Minute), time.Hour) || hm.repeat("g", "u", "lune broke", now.Add(time.Minute+10*time.Second), 6*time.Second) {
 		t.Fatal("repeat detection")
 	}
 }
