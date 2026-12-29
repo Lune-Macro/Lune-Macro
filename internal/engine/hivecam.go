@@ -61,4 +61,3 @@ func hiveFacing(views []*image.RGBA, offY int) (face int, info string, ok bool) 
 	}
 	return 0, info, false
 }
-

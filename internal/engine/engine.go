@@ -59,6 +59,7 @@ type Engine struct {
 	questMu    sync.Mutex
 	questNow   []quests.Quest // last quest read, for the Quests page
 	idle       atomic.Bool    // waiting on purpose (nothing to do), so the stuck check doesn't count it
+	runDone    chan struct{}  // closed when the last run has fully finished
 }
 
 func New(get func() config.Config, log func(kind, text string)) *Engine {
@@ -97,8 +98,25 @@ func (e *Engine) Start() {
 	e.resume = r
 	e.setState(Running)
 	ctx := e.ctx
+	// only one run at a time: a new run waits for the previous one (stopped, but maybe still
+	// letting go of keys or finishing a screenshot) to end, so two never share the engine
+	prev, done := e.runDone, make(chan struct{})
+	e.runDone = done
 	e.mu.Unlock()
-	go e.run(ctx)
+	go func() {
+		defer close(done)
+		if prev != nil {
+			select {
+			case <-prev:
+			case <-time.After(15 * time.Second):
+				e.Log("warn", "The last run took a long time to stop. Starting anyway.")
+			}
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		e.run(ctx)
+	}()
 }
 
 // Pause toggles pause/resume.
@@ -317,7 +335,7 @@ func (e *Engine) run(ctx context.Context) {
 		}
 		win.ReleaseAll()
 		e.mu.Lock()
-		if e.state != Stopped {
+		if e.state != Stopped && e.ctx == ctx { // a newer run owns the state now
 			e.setState(Stopped)
 		}
 		e.mu.Unlock()
@@ -347,7 +365,7 @@ func (e *Engine) run(ctx context.Context) {
 func (e *Engine) routine(ctx context.Context, cfg config.Config) error {
 	rctx, stopReports := context.WithCancel(ctx)
 	defer stopReports()
-	go e.honeyReports(rctx, cfg)
+	go Safe(e.Log, "honey reports", func() { e.honeyReports(rctx, cfg) })
 	e.slotIdx = 0
 	if e.questVisit == nil {
 		e.questVisit = map[quests.Giver]time.Time{}
@@ -356,7 +374,7 @@ func (e *Engine) routine(ctx context.Context, cfg config.Config) error {
 		// a watchdog restarts the loop (which starts with a reset) if honey and pollen stop changing
 		cctx, cancel := context.WithCancel(ctx)
 		var stuck atomic.Bool
-		go e.watchdog(cctx, cancel, &stuck)
+		go Safe(e.Log, "stuck check", func() { e.watchdog(cctx, cancel, &stuck) })
 		err := e.gatherLoop(cctx, cfg)
 		cancel()
 		if ctx.Err() != nil {
@@ -423,4 +441,15 @@ func Commas(n int64) string {
 		out = append(out, c)
 	}
 	return string(out)
+}
+
+// Safe runs f and turns a panic into a logged error, so one bad screenshot or reading can't
+// take the whole app down.
+func Safe(log func(kind, text string), what string, f func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			log("error", fmt.Sprintf("Something went wrong in %s: %v\n%s", what, r, debug.Stack()))
+		}
+	}()
+	f()
 }

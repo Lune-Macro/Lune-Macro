@@ -73,7 +73,7 @@ var (
 					hookDown[k.vk] = true
 					hookMu.Unlock()
 					if first {
-						go cb()
+						go safeCall(cb)
 					}
 					return 1 // swallow it, like Natro's hotkeys
 				case 0x101, 0x105: // key up
@@ -148,7 +148,7 @@ func StartHotkeys(bind map[string]func()) *Hotkeys {
 			}
 			if m.message == 0x0312 { // WM_HOTKEY
 				if cb, ok := ids[m.wParam]; ok {
-					go cb()
+					go safeCall(cb)
 				}
 			}
 		}
@@ -173,4 +173,10 @@ func (h *Hotkeys) Stop() {
 		<-h.done
 		h.tid = 0
 	}
+}
+
+// safeCall runs a hotkey action without letting a panic close the app.
+func safeCall(f func()) {
+	defer func() { _ = recover() }()
+	f()
 }

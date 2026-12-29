@@ -76,7 +76,7 @@ func (a *App) startup(ctx context.Context) {
 	if w.Saved && w.X > -2000 && w.Y > -200 && w.X < 10000 && w.Y < 6000 {
 		runtime.WindowSetPosition(ctx, w.X, w.Y)
 	}
-	go a.autoBackup()
+	go engine.Safe(a.Log, "the daily backup", a.autoBackup)
 }
 
 // saveWindow records size/position/maximized and writes the config.
@@ -104,6 +104,7 @@ func (a *App) saveWindow() {
 // beforeClose (Alt+F4, taskbar close): let the interface save pending edits, then remember the window.
 func (a *App) beforeClose(ctx context.Context) bool {
 	if !a.closing {
+		logFile("info", "Windows asked Lune to close (Alt+F4, the taskbar, or shutting down)")
 		a.emit("flush")
 		time.Sleep(350 * time.Millisecond)
 	}
@@ -141,6 +142,7 @@ func (a *App) emit(name string, data ...any) {
 // Log adds a line to the in-app log (queued until the interface is ready).
 func (a *App) Log(kind, text string) {
 	stamp := time.Now().Format("15:04:05")
+	logFile(kind, text)
 	a.mu.Lock()
 	if !a.ready {
 		a.pending = append(a.pending, [3]string{kind, stamp, text})
@@ -470,6 +472,7 @@ func (a *App) WinMinimize() { runtime.WindowMinimise(a.ctx) }
 
 // WinClose is called by the interface after it has saved everything.
 func (a *App) WinClose() {
+	logFile("info", "Closed with the close button")
 	a.eng.Stop()
 	a.closing = true
 	a.saveWindow()
@@ -499,7 +502,7 @@ func (a *App) ToolReadHoney() {
 }
 
 func (a *App) ToolTestKeys() {
-	go func() {
+	go engine.Safe(a.Log, "Test movement", func() {
 		if !a.eng.Attach() {
 			a.Log("error", "Roblox not found.")
 			return
@@ -510,7 +513,7 @@ func (a *App) ToolTestKeys() {
 		time.Sleep(200 * time.Millisecond)
 		win.Hold(context.Background(), time.Second, "s")
 		a.Log("info", "Key test done. Did your character move?")
-	}()
+	})
 }
 
 func (a *App) ToolScreenshot() {
@@ -643,7 +646,7 @@ func (a *App) ToolCheckQuests() {
 		a.Log("warn", "Stop the macro first.")
 		return
 	}
-	go a.eng.CheckQuests()
+	go engine.Safe(a.Log, "Check quests", a.eng.CheckQuests)
 }
 
 // OpenDebugFolder opens the folder with troubleshooting screenshots.

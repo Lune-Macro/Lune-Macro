@@ -327,6 +327,11 @@ func (b *bot) gotoCannon() error {
 		m := b.newMover(ctx)
 		done := make(chan error, 1)
 		go func() { // jump onto the wall edge, then keep sliding right
+			defer func() {
+				if r := recover(); r != nil {
+					done <- fmt.Errorf("cannon walk: %v", r)
+				}
+			}()
 			err := m.Send("{" + kSpace + " down}{" + kRight + " down}")
 			if err == nil {
 				err = m.Sleep(100)
@@ -867,7 +872,14 @@ func (b *bot) gather(p gatherPlan) (string, error) {
 		win.MouseDown()
 		ctx, cancel := context.WithCancel(b.ctx)
 		done := make(chan error, 1)
-		go func() { done <- b.runScript(ctx, p.pattern+" pattern", pattern, vars) }()
+		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					done <- fmt.Errorf("%s pattern: %v", p.pattern, r)
+				}
+			}()
+			done <- b.runScript(ctx, p.pattern+" pattern", pattern, vars)
+		}()
 		tick := time.NewTicker(time.Second)
 	watch:
 		for {

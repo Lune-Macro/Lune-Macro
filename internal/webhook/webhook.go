@@ -29,7 +29,10 @@ func Send(t Target, title, text, kind string, img image.Image, ping string) {
 	if !strings.HasPrefix(t.URL, "https://") {
 		return
 	}
-	go func() { _ = send(t, title, text, kind, img, ping) }()
+	go func() {
+		defer func() { _ = recover() }()
+		_ = send(t, title, text, kind, img, ping)
+	}()
 }
 
 // Payload builds the JSON body (exported for tests).

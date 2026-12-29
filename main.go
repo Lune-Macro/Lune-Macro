@@ -4,10 +4,12 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"image"
 	"image/png"
 	"lune/internal/config"
 	"os"
+	"runtime/debug"
 	"strconv"
 
 	"github.com/wailsapp/wails/v2"
@@ -19,13 +21,20 @@ import (
 // Rebrand: change these (plus frontend/icon.png and build/icon.ico).
 const (
 	AppName = "Lune"
-	Version = "0.12.3"
+	Version = "0.12.4"
 )
 
 //go:embed all:frontend
 var assets embed.FS
 
 func main() {
+	startCrashLog()
+	defer func() {
+		if r := recover(); r != nil {
+			logFile("error", fmt.Sprintf("Crashed: %v\n%s", r, debug.Stack()))
+			panic(r)
+		}
+	}()
 	app := NewApp()
 	w, h := config.WinSize(app.cfg) // fixed-size floating window, like Natro (no maximize, no drag-resize)
 	err := wails.Run(&options.App{
@@ -44,8 +53,10 @@ func main() {
 		Windows:          &windows.Options{Theme: windows.Dark},
 	})
 	if err != nil {
+		logFile("error", "Window error: "+err.Error())
 		println("Error:", err.Error())
 	}
+	logFile("info", "Lune closed")
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
