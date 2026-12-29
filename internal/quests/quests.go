@@ -69,6 +69,7 @@ type Goal struct {
 	Kind  Kind   `json:"kind"`
 	Where string `json:"where"` // field, colour, mob or item
 	State State  `json:"state"`
+	Cut   bool   `json:"cut,omitempty"` // its progress was cut off on screen ("1,000,000,0..."), so not trusted
 }
 
 // Quest is what Lune read for one giver.
@@ -91,6 +92,16 @@ func (q Quest) Done() bool {
 		}
 	}
 	return true
+}
+
+// Cut says some goal's progress was cut off, so the full Quest Menu should be read.
+func (q Quest) Cut() bool {
+	for _, g := range q.Goals {
+		if g.Cut {
+			return true
+		}
+	}
+	return false
 }
 
 // Lune can do collect goals; everything else is up to you for now.

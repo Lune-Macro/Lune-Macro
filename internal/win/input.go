@@ -14,6 +14,7 @@ import (
 var (
 	pSendInput    = user32.NewProc("SendInput")
 	pSetCursorPos = user32.NewProc("SetCursorPos")
+	pSysMetrics   = user32.NewProc("GetSystemMetrics")
 )
 
 const (
@@ -21,6 +22,8 @@ const (
 	keyUp, keyScan, keyExt     = 0x2, 0x8, 0x1
 	mouseLeftDown, mouseLeftUp = 0x2, 0x4
 	mouseWheel                 = 0x800
+	mouseMove, mouseAbsolute   = 0x1, 0x8000
+	mouseVirtualDesk           = 0x4000
 )
 
 // scancodes (set 1), what Roblox reads reliably
@@ -141,7 +144,27 @@ func ReleaseAll() {
 	MouseUp()
 }
 
-func MouseMove(x, y int) { pSetCursorPos.Call(uintptr(x), uintptr(y)) }
+// MouseMove moves the cursor with real mouse input (SendInput), not just SetCursorPos: Roblox reads
+// raw mouse input, so a cursor that only teleports doesn't move as far as the game is concerned,
+// and a click then lands where the game last saw the mouse. A 1-pixel nudge back and forth makes
+// sure the game sees movement over the spot.
+func MouseMove(x, y int) {
+	metric := func(i uintptr) int { v, _, _ := pSysMetrics.Call(i); return int(int32(v)) }
+	vx, vy, vw, vh := metric(76), metric(77), metric(78), metric(79) // the virtual screen
+	if vw > 1 && vh > 1 {
+		in := mouseInput{typ: inputMouse, flags: mouseMove | mouseAbsolute | mouseVirtualDesk,
+			dx: int32((x - vx) * 65535 / (vw - 1)), dy: int32((y - vy) * 65535 / (vh - 1))}
+		pSendInput.Call(1, uintptr(unsafe.Pointer(&in)), unsafe.Sizeof(in))
+	}
+	pSetCursorPos.Call(uintptr(x), uintptr(y)) // exact, whatever the rounding above did
+	nudge := func(d int32) {
+		in := mouseInput{typ: inputMouse, flags: mouseMove, dx: d}
+		pSendInput.Call(1, uintptr(unsafe.Pointer(&in)), unsafe.Sizeof(in))
+	}
+	nudge(1)
+	time.Sleep(10 * time.Millisecond)
+	nudge(-1)
+}
 
 func mouse(flags, data uint32) {
 	in := mouseInput{typ: inputMouse, flags: flags, mouseData: data}
@@ -153,7 +176,7 @@ func MouseUp()   { mouse(mouseLeftUp, 0) }
 
 func Click(x, y int) {
 	MouseMove(x, y)
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(80 * time.Millisecond) // a frame or two for the game to notice the hover
 	MouseDown()
 	time.Sleep(50 * time.Millisecond)
 	MouseUp()

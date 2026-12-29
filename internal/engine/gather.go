@@ -47,6 +47,9 @@ type bot struct {
 	pack          vision.Filter
 	packPct       int
 	hiveConfirmed bool
+	buffApplied   speedBuffs // buffs walks are timed from (see steadyBuffs)
+	buffCand      speedBuffs
+	buffCandN     int
 	buffSeen      int       // haste stacks last read
 	buffSince     time.Time // since when
 	buffLogged    int       // haste stacks last logged
@@ -153,9 +156,28 @@ func (b *bot) speedNow() float64 {
 	if area == nil {
 		return ms
 	}
-	s := readBuffs(area)
+	s := b.steadyBuffs(readBuffs(area))
 	b.noteBuffs(s)
 	return buffedSpeed(ms, s)
+}
+
+// steadyBuffs only believes a change in the buff bar once it's been read the same 3 times in a
+// row. A single odd frame (a bear morph matched for one read, then gone) would otherwise make
+// some steps of a pattern shorter than others, and that pushes you off the field.
+func (b *bot) steadyBuffs(s speedBuffs) speedBuffs {
+	if s == b.buffApplied {
+		b.buffCandN = 0
+		return s
+	}
+	if s == b.buffCand {
+		b.buffCandN++
+	} else {
+		b.buffCand, b.buffCandN = s, 1
+	}
+	if b.buffCandN >= 3 {
+		b.buffApplied, b.buffCandN = s, 0
+	}
+	return b.buffApplied
 }
 
 // noteBuffs logs the haste stacks when they settle on a new number (held for 2 seconds), not

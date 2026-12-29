@@ -155,3 +155,32 @@ func TestParseMenuOCRDigits(t *testing.T) {
 		t.Error("a quest with no goals read isn't 'only manual left'")
 	}
 }
+
+// The real pinned list from the screen Lune saved (Tickle The Wind, OCR text as read).
+func TestParseMenuRealTickleTheWind(t *testing.T) {
+	got := MenuToQuests(ParseMenu([]string{
+		"Tickle The Wind",
+		"oilect Pollen from the",
+		"Mo tain Top Field. 95.495.705/1.000.000.0...",
+		"Collect 150,000,000 Pollen from the Dandelion",
+		"Field. 5.435.348/150.OOO.OOO •",
+		"Collect 500 Tokens from Wild Wibdy Bee.",
+		"370/500",
+	}))
+	q, ok := got[Spirit]
+	if !ok || len(q.Goals) != 3 {
+		t.Fatalf("want 3 goals, got %+v", got)
+	}
+	if g := q.Goals[0]; g.Kind != Collect || g.Where != "Mountain Top" || g.State != Incomplete || !g.Cut {
+		t.Errorf("Mountain Top goal: %+v", g)
+	}
+	if g := q.Goals[1]; g.Where != "Dandelion" || g.State != Incomplete || g.Cut {
+		t.Errorf("Dandelion goal: %+v", g)
+	}
+	if g := q.Goals[2]; g.Kind != Manual || g.State != Incomplete {
+		t.Errorf("tokens goal: %+v", g)
+	}
+	if f, _ := q.Field(50, "Sunflower"); f != "Mountain Top" {
+		t.Errorf("field: %q, want Mountain Top first", f)
+	}
+}

@@ -122,7 +122,7 @@ func (b *bot) readQuests(givers []quests.Giver) map[quests.Giver]quests.Quest {
 	got := quests.MenuToQuests(quests.ParseMenu(lines))
 	missing := 0
 	for _, g := range givers {
-		if q, ok := got[g]; !ok || len(q.Goals) == 0 { // not pinned, or its goals couldn't be read
+		if q, ok := got[g]; !ok || len(q.Goals) == 0 || q.Cut() { // not pinned, goals unreadable, or cut off
 			missing++
 		}
 	}
@@ -143,7 +143,7 @@ func (b *bot) readQuests(givers []quests.Giver) map[quests.Giver]quests.Quest {
 		}
 		if open {
 			for g, q := range b.readMenu() {
-				if old, ok := got[g]; !ok || len(q.Goals) > len(old.Goals) {
+				if old, ok := got[g]; !ok || len(q.Goals) > len(old.Goals) || (old.Cut() && !q.Cut() && len(q.Goals) >= len(old.Goals)) {
 					got[g] = q
 				}
 			}

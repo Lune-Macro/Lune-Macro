@@ -20,12 +20,15 @@ type MenuQuest struct {
 }
 
 var (
-	reProgress = regexp.MustCompile(`(?i)(\d[\d,. ]*\d|\d)\s*/\s*(\d[\d,. ]*\d|\d)|\(\s*(\d+(?:[.,]\d+)?)\s*%\s*\)|\bcomplete\s*!?`)
-	reOCRNum   = regexp.MustCompile(`[0-9OoIl|.,]+\s*/\s*[0-9OoIl|.,]+`) // "71.528.552/l.OOO.OOO"
-	reNoise    = regexp.MustCompile(`[×✓☑✔☐□■]`)
-	reBoxEnd   = regexp.MustCompile(`\s+[0oO@vVxX✓]$`)                             // a pin box read as a letter
-	rePossess  = regexp.MustCompile(`(?i)^[a-z]+ (bear|bee|bug|cub|mole)['’]?s\b`) // "Panda Bear's ...", any giver
-	goalVerbs  = []string{"collect", "pop", "defeat", "earn", "use", "craft", "feed", "make", "plant", "kill", "gather",
+	reProgress  = regexp.MustCompile(`(?i)(\d[\d,. ]*\d|\d)\s*/\s*(\d[\d,. ]*\d|\d)|\(\s*(\d+(?:[.,]\d+)?)\s*%\s*\)|\bcomplete\s*!?`)
+	reOCRNum    = regexp.MustCompile(`[0-9OoIl|.,]+\s*/\s*[0-9OoIl|.,]+`) // "71.528.552/l.OOO.OOO"
+	reGoalWords = regexp.MustCompile(`\b(pollen|tokens?|from the|field|flowers?|goo|bubbles?|honey|defeat)\b|\b(from|the|of)$`)
+	reLetters   = regexp.MustCompile(`[A-Za-z]{3}`)
+	reCutNum    = regexp.MustCompile(`[.,]\d{1,2}$`) // a number whose last group lost digits
+	reNoise     = regexp.MustCompile(`[×✓☑✔☐□■]`)
+	reBoxEnd    = regexp.MustCompile(`\s+[0oO@vVxX✓]$`)                             // a pin box read as a letter
+	rePossess   = regexp.MustCompile(`(?i)^[a-z]+ (bear|bee|bug|cub|mole)['’]?s\b`) // "Panda Bear's ...", any giver
+	goalVerbs   = []string{"collect", "pop", "defeat", "earn", "use", "craft", "feed", "make", "plant", "kill", "gather",
 		"grab", "complete", "convert", "hit", "hatch", "talk", "claim", "buy", "visit", "score", "destroy", "get",
 		"find", "catch", "harvest", "spend", "donate", "give", "open", "level", "discover", "reach", "upgrade",
 		"apply", "beat", "obtain", "smash", "stomp", "summon", "produce", "build", "help", "eat", "throw"}
@@ -48,6 +51,15 @@ func startsWithVerb(s string) bool {
 	for _, v := range goalVerbs {
 		if strings.HasPrefix(w, v+" ") || w == v {
 			return true
+		}
+	}
+	// OCR slips on the first word ("oilect Pollen from the"): close to a long verb, and the line
+	// reads like a goal
+	if f := strings.Fields(w); len(f) >= 2 && len(f[0]) >= 5 && reGoalWords.MatchString(w) {
+		for _, v := range goalVerbs {
+			if len(v) >= 6 && Lev(f[0], v) <= 2 {
+				return true
+			}
 		}
 	}
 	return false
@@ -94,6 +106,9 @@ func looksLikeHeader(s string) bool {
 		return false
 	}
 	low := strings.ToLower(s)
+	if reGoalWords.MatchString(low) { // the start of a goal whose verb OCR mangled
+		return false
+	}
 	return low != "quest menu" && !strings.Contains(low, "always pin")
 }
 
@@ -142,7 +157,7 @@ func ParseMenu(lines []string) []MenuQuest {
 		// a new goal starting while the last one never showed its progress (some goals have none, or
 		// OCR missed it): the buffered text is a goal of its own. It counts as not done, so Lune still
 		// works on it; a later read with its progress showing corrects that.
-		if buf != "" && startsWithVerb(line) {
+		if reLetters.MatchString(buf) && startsWithVerb(line) {
 			text := strings.TrimSpace(strings.TrimRight(buf, "."))
 			k, where := Classify(text)
 			cur.Goals = append(cur.Goals, Goal{Text: text + ".", Kind: k, Where: where, State: Incomplete})
@@ -158,15 +173,24 @@ func ParseMenu(lines []string) []MenuQuest {
 			}
 			m := reProgress.FindStringSubmatch(buf)
 			text := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(buf[:loc[0]]), "."))
+			after := strings.TrimSpace(buf[loc[1]:])
+			cut := m[2] != "" && (reCutNum.MatchString(strings.TrimSpace(m[2])) || strings.HasPrefix(after, "..") || strings.HasPrefix(after, "…"))
 			if text != "" {
 				k, where := Classify(text)
-				cur.Goals = append(cur.Goals, Goal{Text: text + ".", Kind: k, Where: where, State: progressState(m)})
+				st := progressState(m)
+				if cut {
+					st = Incomplete // the real target is bigger than what's showing
+				}
+				cur.Goals = append(cur.Goals, Goal{Text: text + ".", Kind: k, Where: where, State: st, Cut: cut})
 				noProgress = -1
 			} else if len(cur.Goals) > 0 && (cur.Goals[len(cur.Goals)-1].State == Unknown || noProgress == len(cur.Goals)-1) {
 				cur.Goals[len(cur.Goals)-1].State = progressState(m) // progress on a line of its own
 				noProgress = -1
 			}
 			buf = strings.TrimSpace(buf[loc[1]:])
+			if !reLetters.MatchString(buf) { // only leftovers like "..." or "•" after the progress
+				buf = ""
+			}
 		}
 		if len(buf) > 160 { // runaway text without progress: drop it
 			flush()
