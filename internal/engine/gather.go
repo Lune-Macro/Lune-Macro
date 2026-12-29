@@ -46,8 +46,9 @@ type bot struct {
 	pack          vision.Filter
 	packPct       int
 	hiveConfirmed bool
-	shiftOn       bool // Lune turned Shift Lock on and hasn't turned it off yet
-	shiftSeen     bool // the Shift Lock icon has been seen, so its absence means it's off
+	shiftOn       bool        // Lune turned Shift Lock on and hasn't turned it off yet
+	shiftSeen     bool        // the Shift Lock icon has been seen, so its absence means it's off
+	logShot       *image.RGBA // the view right after clicking the quest log button
 }
 
 // ---------- screen helpers ----------

@@ -91,22 +91,31 @@ func (b *bot) clickMenu(x int) {
 	b.parkMouse()
 }
 
-// openQuestLog clicks the quest log button (the second icon under the top bar) until it's open.
+// openQuestLog clicks the quest log button (the second icon under the top bar) and checks it
+// opened. It never clicks more than twice: clicking an open log closes it again, so blind
+// retries just toggle it. The view right after the first click is kept for troubleshooting.
 func (b *bot) openQuestLog() bool {
-	for i := 0; i < 6; i++ {
+	if b.questLogOpen() {
+		return true
+	}
+	b.logShot = nil
+	for i := 0; i < 2; i++ {
+		b.clickMenu(85)
+		if err := b.sleep(700 * time.Millisecond); err != nil {
+			return false
+		}
 		if b.questLogOpen() {
 			return true
 		}
-		b.clickMenu(85)
-		if err := b.sleep(500 * time.Millisecond); err != nil {
-			return false
+		if i == 0 {
+			b.logShot = b.grab(0, 0, b.e.Rect.W, b.e.Rect.H)
 		}
 	}
-	return b.questLogOpen()
+	return false
 }
 
 func (b *bot) closeQuestLog() {
-	for i := 0; i < 4 && b.questLogOpen(); i++ {
+	if b.questLogOpen() {
 		b.clickMenu(85)
 		_ = b.sleep(400 * time.Millisecond)
 	}
@@ -307,8 +316,12 @@ func (b *bot) readQuests(givers []quests.Giver) map[quests.Giver]quests.Quest {
 		return out
 	}
 	if !b.openQuestLog() {
-		path := saveDebug("questlog-not-open", b.grab(0, 0, b.e.Rect.W, b.e.Rect.H))
-		b.e.Log("warn", "Couldn't open the quest log. Saved what Lune saw to "+path)
+		shot := b.logShot
+		if shot == nil {
+			shot = b.grab(0, 0, b.e.Rect.W, b.e.Rect.H)
+		}
+		path := saveDebug("questlog-not-open", shot)
+		b.e.Log("warn", "Couldn't tell if the quest log opened, so quests are skipped and your gather fields are used. Saved the view right after clicking the quest button to "+path)
 		return out
 	}
 	for _, g := range givers {
