@@ -264,7 +264,8 @@
   const PAD = 208, ICPX = 96; // padded canvas size, and the icon's size inside it
   const padded = new Map();
   // bees whose cell background should be one of the icon's own colours rather than its edge colour
-  const SOFT = new Set(["Precise"]); // two-colour icons that keep the blended, faded-edge cell
+  const SOFT = new Set(); // two-colour icons that keep the blended, faded-edge cell
+  const SPLIT = new Set(["Precise"]); // icons split into two colours down the middle: so is the cell, with a hard line
   const ICON_SCALE = { Vector: 0.8 }; // icons drawn smaller in their cell
   const BG_PICK = {
     Vector: (r, g, b) => Math.min(r, g, b) > 200 && Math.max(r, g, b) - Math.min(r, g, b) < 30, // white
@@ -362,6 +363,19 @@
         const g = c.getContext("2d");
         const o = (PAD - ICPX) / 2;
         g.fillStyle = bg; g.fillRect(0, 0, PAD, PAD);
+        if (SPLIT.has(name)) {
+          const sideColour = (xAt) => { // most common colour in a band along one side
+            const m = new Map(); let top = null;
+            for (let y = 0; y < ICPX; y++) for (let k = IN; k < IN + BAND; k++) {
+              const [r, gg, b] = px(xAt(k), y), key = (r >> 4) << 8 | (gg >> 4) << 4 | (b >> 4), e = m.get(key) || [0, 0, 0, 0];
+              e[0]++; e[1] += r; e[2] += gg; e[3] += b; m.set(key, e);
+              if (!top || e[0] > top[0]) top = e;
+            }
+            return `rgb(${Math.round(top[1] / top[0])},${Math.round(top[2] / top[0])},${Math.round(top[3] / top[0])})`;
+          };
+          g.fillStyle = sideColour((k) => k); g.fillRect(0, 0, PAD / 2, PAD);
+          g.fillStyle = sideColour((k) => ICPX - 1 - k); g.fillRect(PAD / 2, 0, PAD / 2, PAD);
+        }
         const sz = (ICPX - 2 * IN) * (ICON_SCALE[name] || 1), at = (PAD - sz) / 2;
         g.drawImage(ic, IN, IN, ICPX - 2 * IN, ICPX - 2 * IN, at, at, sz, sz);
         }
