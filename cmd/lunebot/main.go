@@ -1,13 +1,13 @@
-// Command lunebot is the bot for the Lune Discord server: /download, /changelog, /faq, /links and
-// /help, plus an announcement in a channel whenever a new version goes up on the website.
+// Command lunebot is the Lune Discord server's bot: public help detection, logging, automod,
+// regex rules, moderation, suggestions, bug reports, announcements and community commands.
+// It's separate from Lune Remote (the bot inside the Lune app that controls the macro).
 //
-// It reads lunebot.json from the folder it runs in:
+// The token comes from the LUNEBOT_TOKEN environment variable, or from lunebot.json next to the
+// program:
 //
 //	{
 //	  "token": "the bot's token",
-//	  "announce_channel": "channel ID for new-version posts (optional)",
-//	  "guild": "server ID, to register commands there instantly (optional)",
-//	  "check_minutes": 10
+//	  "data_dir": "optional folder for the database, backups and log (default: next to the program)"
 //	}
 package main
 
@@ -17,210 +17,189 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
 
-const releasesURL = "https://lune-macro.github.io/releases.json"
+const BotVersion = "2.0.0"
 
-type botConfig struct {
+type fileConfig struct {
 	Token           string `json:"token"`
-	AnnounceChannel string `json:"announce_channel"`
-	Guild           string `json:"guild"`
-	CheckMinutes    int    `json:"check_minutes"`
+	DataDir         string `json:"data_dir"`
+	AnnounceChannel string `json:"announce_channel"` // older setting: also post new versions here
 }
-
-type botState struct {
-	Announced string `json:"announced"` // last version posted (or seen at first start)
-}
-
-var (
-	dir      string
-	feedMu   sync.Mutex
-	feed     *Feed
-	feedTime time.Time
-)
 
 func main() {
 	exe, _ := os.Executable()
-	dir = filepath.Dir(exe)
+	dir := filepath.Dir(exe)
 	if len(os.Args) > 1 {
 		dir = os.Args[1]
 	}
-	logf, _ := os.OpenFile(filepath.Join(dir, "lunebot.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	cfg, err := loadFileConfig(dir)
+	if err != nil {
+		fmt.Println(err)
+		fmt.Println("\nPress Enter to close.")
+		fmt.Scanln()
+		os.Exit(3)
+	}
+	data := dir
+	if cfg.DataDir != "" {
+		data = cfg.DataDir
+	}
+	_ = os.MkdirAll(data, 0o700)
+	logf, _ := os.OpenFile(filepath.Join(data, "lunebot.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if logf != nil {
 		log.SetOutput(io.MultiWriter(os.Stderr, logf))
 	}
-	cfg, err := loadConfig()
-	if err != nil {
-		log.Println(err)
-		fmt.Println("\nPress Enter to close.")
-		fmt.Scanln()
-		os.Exit(1)
-	}
-	s, err := discordgo.New("Bot " + strings.TrimPrefix(strings.TrimSpace(cfg.Token), "Bot "))
+	log.Printf("Lune server bot %s starting", BotVersion)
+
+	st, err := OpenStore(filepath.Join(data, "lunebot.db"))
 	if err != nil {
 		log.Fatal(err)
 	}
-	s.Identify.Intents = discordgo.IntentsGuilds
-	s.AddHandler(func(s *discordgo.Session, i *discordgo.InteractionCreate) { handle(s, i) })
-	if err := s.Open(); err != nil {
-		log.Fatalf("couldn't connect (is the token right?): %v", err)
+	defer st.Close()
+
+	s, err := discordgo.New("Bot " + cfg.Token)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Server Members and Message Content are privileged: turn them on in the Developer Portal
+	// (Bot → Privileged Gateway Intents) or Discord refuses the connection.
+	s.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMembers | discordgo.IntentsGuildBans |
+		discordgo.IntentsGuildWebhooks | discordgo.IntentsGuildInvites | discordgo.IntentsGuildVoiceStates |
+		discordgo.IntentsGuildMessages | discordgo.IntentsGuildMessageReactions | discordgo.IntentsMessageContent
+	s.State.TrackMembers, s.State.TrackRoles, s.State.TrackChannels, s.State.TrackVoice = true, true, true, true
+	s.State.MaxMessageCount = 0 // the bot keeps its own message cache
+	s.ShouldReconnectOnError = true
+	s.ShouldRetryOnRateLimit = true // discordgo waits out rate limits per route
+	s.MaxRestRetries = 3
+
+	b := NewBot(s, st, data)
+	b.feedChannel = cfg.AnnounceChannel
+	b.Wire()
+	s.AddHandler(func(s *discordgo.Session, r *discordgo.Ready) {
+		// commands are registered per server (instant updates, per-server aliases), so clear any
+		// global ones an older version of the bot registered
+		go func() {
+			if old, err := s.ApplicationCommands(s.State.User.ID, ""); err == nil && len(old) > 0 {
+				_, _ = s.ApplicationCommandBulkOverwrite(s.State.User.ID, "", nil)
+			}
+		}()
+	})
+
+	// connect, retrying with backoff (network down, Discord outage)
+	for attempt := 1; ; attempt++ {
+		err := s.Open()
+		if err == nil {
+			break
+		}
+		if strings.Contains(err.Error(), "4014") {
+			log.Print("Discord refused the connection: turn on the Server Members and Message Content intents in the Developer Portal (Bot → Privileged Gateway Intents).")
+			os.Exit(3) // a setup problem: run-lunebot.bat stops instead of retrying
+		}
+		if strings.Contains(err.Error(), "4004") || strings.Contains(strings.ToLower(err.Error()), "authentication") {
+			log.Print("Discord rejected the token. Reset it in the Developer Portal and put the new one in lunebot.json (or LUNEBOT_TOKEN).")
+			os.Exit(3) // a setup problem: run-lunebot.bat stops instead of retrying
+		}
+		wait := time.Duration(min(attempt*attempt, 60)) * time.Second
+		log.Printf("couldn't connect (%v), trying again in %s", err, wait)
+		time.Sleep(wait)
 	}
 	defer s.Close()
-	if _, err := s.ApplicationCommandBulkOverwrite(s.State.User.ID, cfg.Guild, Commands()); err != nil {
-		log.Printf("couldn't register commands: %v", err)
-	}
-	log.Printf("Lune server bot running as %s", s.State.User.Username)
-	_ = s.UpdateGameStatus(0, "/download · /faq")
 
-	if cfg.AnnounceChannel != "" {
-		go announceLoop(s, cfg)
-	}
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
-	<-stop
-	log.Println("stopping")
+	stop := make(chan struct{})
+	go b.background(stop)
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	<-sig
+	close(stop)
+	b.flushStats()
+	log.Println("stopped")
 }
 
-func loadConfig() (botConfig, error) {
-	var c botConfig
+func loadFileConfig(dir string) (fileConfig, error) {
+	var c fileConfig
 	p := filepath.Join(dir, "lunebot.json")
-	b, err := os.ReadFile(p)
-	if errors.Is(err, os.ErrNotExist) {
-		sample, _ := json.MarshalIndent(botConfig{Token: "", AnnounceChannel: "", Guild: "", CheckMinutes: 10}, "", "  ")
-		_ = os.WriteFile(p, sample, 0o600)
-		return c, fmt.Errorf("made %s: put the bot's token in it (and optionally the announcement channel and server IDs), then run this again", p)
-	}
-	if err != nil {
+	raw, err := os.ReadFile(p)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return c, err
 	}
-	if err := json.Unmarshal(b, &c); err != nil {
-		return c, fmt.Errorf("%s isn't valid JSON: %v", p, err)
+	if err == nil {
+		if err := json.Unmarshal(raw, &c); err != nil {
+			return c, fmt.Errorf("%s isn't valid JSON: %v", p, err)
+		}
 	}
-	if strings.TrimSpace(c.Token) == "" {
-		return c, fmt.Errorf("no token in %s", p)
+	if t := os.Getenv("LUNEBOT_TOKEN"); t != "" {
+		c.Token = t
 	}
-	if c.CheckMinutes < 2 {
-		c.CheckMinutes = 10
+	c.Token = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(c.Token), "Bot "))
+	if c.Token == "" {
+		if errors.Is(err, os.ErrNotExist) {
+			sample, _ := json.MarshalIndent(fileConfig{}, "", "  ")
+			_ = os.WriteFile(p, sample, 0o600)
+			return c, fmt.Errorf("made %s: put the bot's token in it (or set LUNEBOT_TOKEN), then run this again", p)
+		}
+		return c, fmt.Errorf("no token: put it in %s or set LUNEBOT_TOKEN", p)
 	}
 	return c, nil
 }
 
-// getFeed fetches the website's releases.json, cached for a minute.
-func getFeed() (*Feed, error) {
-	feedMu.Lock()
-	defer feedMu.Unlock()
-	if feed != nil && time.Since(feedTime) < time.Minute {
-		return feed, nil
-	}
-	cl := &http.Client{Timeout: 15 * time.Second}
-	resp, err := cl.Get(releasesURL + "?t=" + fmt.Sprint(time.Now().Unix()))
-	if err != nil {
-		return feed, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return feed, fmt.Errorf("the website answered %s", resp.Status)
-	}
-	var f Feed
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&f); err != nil {
-		return feed, err
-	}
-	feed, feedTime = &f, time.Now()
-	return feed, nil
-}
-
-func statePath() string { return filepath.Join(dir, "lunebot_state.json") }
-
-func announceLoop(s *discordgo.Session, cfg botConfig) {
-	var st botState
-	if b, err := os.ReadFile(statePath()); err == nil {
-		_ = json.Unmarshal(b, &st)
-	}
+// background runs the timed jobs: reminders, scheduled announcements, poll endings, temporary bans,
+// stats, the member count channel, new-version announcements and daily backups.
+func (b *Bot) background(stop chan struct{}) {
+	fast := time.NewTicker(20 * time.Second)
+	minute := time.NewTicker(time.Minute)
+	slow := time.NewTicker(10 * time.Minute)
+	defer fast.Stop()
+	defer minute.Stop()
+	defer slow.Stop()
+	backups := filepath.Join(b.dir, "backups")
+	run := func(name string, fn func()) { b.safe(name, "", fn) }
+	run("the release check", b.checkReleases)
 	for {
-		if f, err := getFeed(); err != nil {
-			log.Printf("couldn't check for a new version: %v", err)
-		} else if v := f.DownloadVersion; v != "" && v != st.Announced {
-			if st.Announced == "" {
-				log.Printf("first start: version %s is current, not announcing it", v)
-			} else if r := f.Release(v); r != nil {
-				if _, err := s.ChannelMessageSendEmbed(cfg.AnnounceChannel, ReleaseEmbed(f, *r, true)); err != nil {
-					log.Printf("couldn't post the announcement: %v", err)
-					time.Sleep(time.Duration(cfg.CheckMinutes) * time.Minute)
-					continue
+		select {
+		case <-stop:
+			return
+		case <-fast.C:
+			run("reminders", b.sendReminders)
+			run("scheduled announcements", b.sendScheduled)
+		case <-minute.C:
+			run("stats", b.flushStats)
+			run("polls", b.closePolls)
+			run("temporary bans", b.liftTempbans)
+		case <-slow.C:
+			run("the release check", b.checkReleases)
+			run("stat channels", b.updateStatChannels)
+			if time.Since(LastBackup(backups)) > 24*time.Hour {
+				if p, err := b.st.Backup(backups, 7); err != nil {
+					log.Printf("backup failed: %v", err)
+				} else {
+					log.Printf("backed up the database to %s", p)
 				}
-				log.Printf("announced v%s", v)
 			}
-			st.Announced = v
-			b, _ := json.Marshal(st)
-			_ = os.WriteFile(statePath(), b, 0o644)
 		}
-		time.Sleep(time.Duration(cfg.CheckMinutes) * time.Minute)
 	}
 }
 
-func handle(s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if i.Type != discordgo.InteractionApplicationCommand {
-		return
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			log.Printf("command crashed: %v", r)
-		}
-	}()
-	d := i.ApplicationCommandData()
-	opt := map[string]string{}
-	for _, o := range d.Options {
-		opt[o.Name] = fmt.Sprint(o.Value)
-	}
-	var e *discordgo.MessageEmbed
-	private := false
-	switch d.Name {
-	case "download", "changelog":
-		f, err := getFeed()
-		if f == nil {
-			e = Embed(colRed, "Couldn't reach the website", fmt.Sprint(err))
-			private = true
-			break
-		}
-		if d.Name == "download" {
-			e = DownloadEmbed(f)
-			break
-		}
-		v := strings.TrimPrefix(strings.TrimSpace(opt["version"]), "v")
-		if v == "" && len(f.Releases) > 0 {
-			v = f.Releases[0].Version
-		}
-		if r := f.Release(v); r != nil {
-			e = ReleaseEmbed(f, *r, false)
-		} else {
-			e = Embed(colGrey, "No version "+v, "See every version at "+f.Site+"/changelog/")
-			private = true
-		}
-	case "faq":
-		e = FAQEmbed(opt["topic"])
-	case "links":
-		e = LinksEmbed()
-	case "help":
-		e = HelpEmbed()
-	}
-	if e == nil {
-		return
-	}
-	data := &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{e}}
-	if private {
-		data.Flags = discordgo.MessageFlagsEphemeral
-	}
-	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseChannelMessageWithSource, Data: data}); err != nil {
-		log.Printf("couldn't reply to /%s: %v", d.Name, err)
-	}
+// addCommands puts every command in the registry.
+func (b *Bot) addCommands() {
+	b.reg.Add(b.helpCommands()...)
+	b.reg.Add(b.modCommands()...)
+	b.reg.Add(b.utilityCommands()...)
+	b.reg.Add(b.communityCommands()...)
+	b.reg.Add(b.feedbackCommands()...)
+	b.reg.Add(b.announceCommands()...)
+	b.reg.Add(b.statsCommands()...)
+	b.reg.Add(b.extraCommands()...)
+	b.reg.Add(b.setupCommands()...)
+	b.reg.Add(b.regexCommand(), b.automodCommand(), b.welcomeCommand())
+	b.helpForms()
+	b.confirmButtons()
 }

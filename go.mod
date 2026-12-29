@@ -25,6 +25,7 @@ replace golang.org/x/telemetry => github.com/golang/telemetry v0.0.0-20240521205
 require (
 	github.com/bwmarrin/discordgo v0.29.0
 	github.com/wailsapp/wails/v2 v2.10.1
+	go.etcd.io/bbolt v1.3.11
 	golang.org/x/image v0.27.0
 )
 
@@ -57,3 +58,5 @@ require (
 	golang.org/x/sys v0.33.0 // indirect
 	golang.org/x/text v0.25.0 // indirect
 )
+
+replace go.etcd.io/bbolt => github.com/etcd-io/bbolt v1.3.11

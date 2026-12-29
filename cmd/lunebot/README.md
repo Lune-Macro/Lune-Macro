@@ -1,32 +1,69 @@
 # Lune server bot
 
-The bot for the Lune Discord server. It's separate from Lune itself (Lune's own bot, in
-Settings → Notifications → Discord bot, controls your macro; this one helps people in the server).
+The community bot for the Lune Discord server. It's completely separate from **Lune Remote**
+(Lune's own bot in Settings → Notifications → Discord bot, which controls your macro). This one
+runs the server: help, moderation, logs, automod, suggestions, bug reports and announcements.
 
-## Commands
+## Setting it up
 
-- `/download`: the newest Lune, with its download link and SHA-256
-- `/changelog [version]`: what changed (default: the newest version)
-- `/faq <topic>`: quick answers (installing, setup, quests, webhook, Discord bot, honey, Roblox not found, crashes, safety, Mac)
-- `/links`: website, docs, changelog and source code
-- `/help`
+1. **Make the application.** At https://discord.com/developers/applications make an application,
+   open **Bot**, click **Reset Token** and copy the token. Keep it private: never paste it in chat.
+2. **Turn on the intents** on the same **Bot** page: **Server Members Intent** and
+   **Message Content Intent**. Without them the bot stops at startup and says which one is missing.
+3. **Invite it.** **OAuth2 → URL Generator**: tick `bot` and `applications.commands`, then these
+   bot permissions: View Channels, Send Messages, Send Messages in Threads, Create Public Threads,
+   Embed Links, Attach Files, Read Message History, Add Reactions, Manage Messages, Manage Threads,
+   Manage Channels, Manage Roles, Kick Members, Ban Members, Moderate Members, View Audit Log.
+   Open the link and pick the server. Then drag the bot's role **above** the roles it should manage
+   (Discord won't let a bot act on anyone whose top role is higher than its own).
+4. **Give it the token.** Either set the `LUNEBOT_TOKEN` environment variable, or run
+   `LuneBot.exe` once: it creates `lunebot.json` next to itself. Put the token in it:
+   ```json
+   { "token": "…", "data_dir": "", "announce_channel": "" }
+   ```
+   `data_dir` is where the database, backups and log go (empty = next to the exe).
+   `announce_channel` is an optional fallback channel for new-version posts.
+5. **Run it** with `run-lunebot.bat`, which restarts it if it ever stops.
+6. In Discord, run **/setup** (Administrator). It walks through channels (help, logs, staff,
+   suggestions, bug reports, welcome, announcements), roles and features page by page.
 
-It also posts in an announcement channel whenever a new version goes up on the website. It reads
-`https://lune-macro.github.io/releases.json`, which the site build writes.
+## What's in it
 
-## Running it
+| Area | Commands |
+|---|---|
+| Help | automatic "go to #help" replies, `/faq`, `/helpguide`, `/resolve`, `/helpdetect` |
+| Moderation | `/warn` `/warnings` `/clearwarnings` `/timeout` `/untimeout` `/kick` `/ban` (optional duration) `/unban` `/purge` `/slowmode` `/lock` `/unlock` `/modlogs` `/modstats` `/case` `/note` |
+| Automod | `/automod` (spam, duplicates, mass mentions, invites, links, phishing, banned words, caps, emoji, repeated characters, new accounts, raid mode), `/regex` |
+| Info | `/avatar` `/banner` `/userinfo` `/serverinfo` `/roleinfo` `/channelinfo` `/botinfo` `/ping` |
+| Community | `/help` `/links` `/download` `/changelog` `/updates` `/invite` `/poll` `/remindme` `/reminders` `/countdown` `/define` `/choose` `/roll` `/afk` `/feedback` `/membercount` `/serverstats` `/topcommands` |
+| Feedback | `/suggest` `/suggestion` (staff), `/report` `/bugs` |
+| Server | `/welcome` `/announce` `/announcements` `/autoresponder` `/rolepanel`, a starboard (set in `/config general`), logs for messages, members, moderation, channels, roles, voice and the bot itself |
+| Config | `/setup` `/config` (show, reset, export, import) `/alias` `/permissions` `/cooldown` |
 
-1. At https://discord.com/developers/applications make an application, open **Bot**, click
-   **Reset Token** and copy it.
-2. Invite it: **OAuth2 → URL Generator**, tick `bot` and `applications.commands`, and under bot
-   permissions tick **Send Messages** and **Embed Links**. Open the link and pick the server.
-3. Run `LuneBot.exe` once. It makes `lunebot.json` next to itself; put the token in it, plus:
-   - `announce_channel`: the channel ID for new-version posts (leave empty for none)
-   - `guild`: the server ID, so the commands show up instantly (empty = everywhere, can take a while)
-   - `check_minutes`: how often to check the website for a new version (default 10)
-4. Run it again and keep it running. It logs to `lunebot.log`.
+Most commands also work as messages with the prefix (`!` by default) or by mentioning the bot:
+`@Lune av @someone`, `!warnings @someone`, `!whois`.
 
-On the first start it remembers the current version without announcing it, so only versions
-released after that get posted.
+Staff commands need **Moderate Members** (or a staff role set in /setup); config needs
+**Administrator** or **Manage Server**. Kicks, bans, purges and resets ask for a confirmation.
 
-Build: `GOOS=windows go build -o LuneBot.exe ./cmd/lunebot` (any OS works: `go build ./cmd/lunebot`).
+## Notes
+
+- Settings are per server and stored in `lunebot.db`; a backup is made daily into `backups/`
+  (the last 7 are kept).
+- New Lune versions are read from `https://lune-macro.github.io/releases.json` (written by the site
+  build) and posted to each server's announcements channel. On the first run it only remembers the
+  current version, so only later releases are posted.
+- Regex rules use Go's RE2 engine, which can't hang on "catastrophic" patterns; patterns are also
+  size-limited and checked before they're saved.
+- There's no `/translate`: every translation API needs a paid key or an account.
+
+## Building and testing
+
+```
+GOOS=windows go build -ldflags "-s -w" -o LuneBot.exe ./cmd/lunebot
+go test ./cmd/lunebot
+```
+
+The tests check every command against Discord's limits, the help detector, automod, regex rules,
+the database, and run moderation, aliases, setup, suggestions, polls, reminders and logs end to end
+against a fake Discord API.
