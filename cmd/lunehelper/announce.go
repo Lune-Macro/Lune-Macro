@@ -103,7 +103,7 @@ func (b *Bot) announceCommands() []*Command {
 					ti("text", "Text (Markdown works)", "", true, true, 4000),
 					ti("image", "Image link (optional)", "", false, false, 500),
 					ti("thumb", "Thumbnail link (optional)", "", false, false, 500),
-					ti("color", "Colour hex (optional, e.g. F7A52F)", "", false, false, 7))
+					ti("color", "Colour hex (optional, e.g. FDB61F)", "", false, false, 7))
 			}},
 		{Name: "announcements", Desc: "Scheduled and past announcements", Category: "Setup", Perm: PermStaff,
 			Options: []*discordgo.ApplicationCommandOption{sub("list", "Show scheduled and recent announcements"), sub("cancel", "Cancel a scheduled one", optInt("id", "Its number", true, 1, 1e9))},
@@ -157,7 +157,7 @@ func (b *Bot) announceForm(c *Ctx, args []string, f map[string]string) error {
 	}
 	col, ok := parseColor(f["color"])
 	if !ok {
-		return c.Fail("The colour should be 6 hex digits, like F7A52F.")
+		return c.Fail("The colour should be 6 hex digits, like FDB61F.")
 	}
 	if !validURL(f["image"]) || !validURL(f["thumb"]) {
 		return c.Fail("Image links should start with https://.")

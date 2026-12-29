@@ -45,12 +45,14 @@ const (
 
 // Lune's colours: dark and minimal, amber for Lune itself, red/green only where they mean something.
 const (
-	colLune = 0xF7A52F // Lune's amber
-	colDark = 0x2B2D31 // plain info, blends with Discord's dark theme
-	colGood = 0x3FB950
-	colWarn = 0xD29922
-	colBad  = 0xE5484D
-	colBlue = 0x5B8DEF
+	// every embed uses the Lune icon's amber, so the bot looks the same everywhere; the names
+	// stay so a different colour per kind can come back by changing one line here
+	colLune = 0xFDB61F // the Lune icon's amber
+	colDark = colLune
+	colGood = colLune
+	colWarn = colLune
+	colBad  = colLune
+	colBlue = colLune
 )
 
 // Embed is the one embed style the bot uses everywhere.

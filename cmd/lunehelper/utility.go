@@ -126,9 +126,6 @@ func (b *Bot) utilityCommands() []*Command {
 					roles := c.B.sortedRoles(c.Guild, m.Roles)
 					if len(roles) > 0 {
 						e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: fmt.Sprintf("Roles (%d)", len(roles)), Value: trunc(strings.Join(roles, " "), 1024)})
-						if col := c.B.topColor(c.Guild, m.Roles); col != 0 {
-							e.Color = col
-						}
 					}
 					if keys := keyPerms(c.B.memberPerms(c.Guild, "", m)); keys != "" {
 						e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "Key permissions", Value: keys})
