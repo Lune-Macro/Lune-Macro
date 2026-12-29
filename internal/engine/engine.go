@@ -38,7 +38,7 @@ type Engine struct {
 	GetConfig func() config.Config
 	Log       func(kind, text string)
 	OnState   func(State)
-	OnHoney   func(total, perHour int64)
+	OnHoney   func(HoneyInfo)
 	OnQuests  func([]quests.Quest)
 
 	mu      sync.Mutex
@@ -62,12 +62,17 @@ type Engine struct {
 	runDone    chan struct{}  // closed when the last run has fully finished
 
 	honey honeyTrack // the dashboard's honey (kept after a stop)
+
+	offMu   sync.Mutex // cached topOffset for the honey/pollen readers
+	offRect win.Rect
+	offVal  int
+	offAt   time.Time
 }
 
 func New(get func() config.Config, log func(kind, text string)) *Engine {
 	r := make(chan struct{})
 	close(r)
-	return &Engine{GetConfig: get, Log: log, OnState: func(State) {}, OnHoney: func(int64, int64) {}, OnQuests: func([]quests.Quest) {}, state: Stopped, resume: r}
+	return &Engine{GetConfig: get, Log: log, OnState: func(State) {}, OnHoney: func(HoneyInfo) {}, OnQuests: func([]quests.Quest) {}, state: Stopped, resume: r}
 }
 
 func (e *Engine) State() State { e.mu.Lock(); defer e.mu.Unlock(); return e.state }
@@ -80,6 +85,8 @@ func (e *Engine) resumeCount() int { e.mu.Lock(); defer e.mu.Unlock(); return e.
 func (e *Engine) setState(s State) {
 	e.state = s
 	e.OnState(s)
+	e.honey.setState(string(s)) // paused / stopped: the rate shows 0 and starts fresh on resume
+	e.OnHoney(e.honey.info())
 }
 
 // Start begins a run (or resumes when paused).
@@ -98,6 +105,7 @@ func (e *Engine) Start() {
 	r := make(chan struct{})
 	close(r)
 	e.resume = r
+	e.honey.begin() // a new session: session honey and the rate start over
 	e.setState(Running)
 	ctx := e.ctx
 	// only one run at a time: a new run waits for the previous one (stopped, but maybe still
@@ -281,7 +289,7 @@ func (e *Engine) ReadPollen() int64 {
 	if !e.Rect.Ok() {
 		return -1
 	}
-	off := topOffset(e.Rect)
+	off := e.uiOffset()
 	img := win.CaptureGame(e.Rect, e.Rect.W/2+58, max(0, off+2), 262, 34) // just the numbers, past the "Pollen" label
 	white := func(r, g, b uint8) bool { return min(r, g, b) > 200 }
 	m := pollenRe.FindStringSubmatch(strings.NewReplacer("O", "0", "o", "0", "l", "1", "I", "1", " ", "").Replace(ocr.Text(vision.Ink(img, white), 3)))
@@ -303,13 +311,25 @@ func (e *Engine) ReadHoney() int64 {
 		return 0
 	}
 	x := max(0, e.Rect.W/2-320)
-	off := topOffset(e.Rect)
+	off := e.uiOffset()
 	img := win.CaptureGame(e.Rect, x, max(0, off), 320, 50)
 	// the honey digits are yellow with a dark outline: keep only the yellow, then read it
 	if h := ocr.Number(vision.Ink(img, vision.HoneyText), 3); h > 0 {
 		return h
 	}
 	return ocr.Number(win.CaptureGame(e.Rect, x, 0, 320, 70), 3)
+}
+
+// uiOffset is topOffset, remembered for 30 seconds (it only changes if the window does), so the
+// honey reader every few seconds doesn't search for it each time.
+func (e *Engine) uiOffset() int {
+	e.offMu.Lock()
+	defer e.offMu.Unlock()
+	if e.offRect == e.Rect && time.Since(e.offAt) < 30*time.Second {
+		return e.offVal
+	}
+	e.offVal, e.offRect, e.offAt = topOffset(e.Rect), e.Rect, time.Now()
+	return e.offVal
 }
 
 // topOffset is where Roblox's UI starts below its top bar (Natro's GetYOffset), found from the
@@ -354,11 +374,9 @@ func (e *Engine) run(ctx context.Context) {
 	}
 	e.Log("info", fmt.Sprintf("Found Roblox (%dx%d)", e.Rect.W, e.Rect.H))
 	e.startedAt = time.Now()
-	e.honeyStart = e.ReadHoney()
-	e.honey.reset(e.honeyStart, e.startedAt)
+	e.honeyStart = e.noteHoney(e.ReadHoney())
 	msg := ""
 	if e.honeyStart > 0 {
-		e.noteHoney(e.honeyStart)
 		msg = "Honey: " + Commas(e.honeyStart)
 		e.Log("info", msg)
 	}
@@ -415,7 +433,7 @@ func (e *Engine) honeyReports(ctx context.Context, cfg config.Config) {
 		msg := "Honey: couldn't read"
 		if honey > 0 {
 			msg = "Honey: " + Commas(honey)
-			if gained := honey - e.honeyStart; e.honeyStart > 0 && gained > 0 {
+			if gained := e.honey.info().Session; gained > 0 {
 				msg += fmt.Sprintf(" (+%s in %.0f min)", Commas(gained), time.Since(e.startedAt).Minutes())
 			}
 		}
@@ -457,10 +475,11 @@ func Safe(log func(kind, text string), what string, f func()) {
 	f()
 }
 
-// honeyLive keeps the dashboard's honey and honey per hour current while the macro runs: a read
-// every 10 seconds (not while paused). Stopped, the last number stays on the dashboard.
+// honeyLive keeps the dashboard's honey and honey per second current while the macro runs: a
+// reading every 3 seconds, none while paused. It belongs to the run, so there's only ever one,
+// and it ends the moment the macro stops.
 func (e *Engine) honeyLive(ctx context.Context) {
-	t := time.NewTicker(10 * time.Second)
+	t := time.NewTicker(honeyEvery)
 	defer t.Stop()
 	for {
 		select {
@@ -475,12 +494,36 @@ func (e *Engine) honeyLive(ctx context.Context) {
 	}
 }
 
+const honeyEvery = 3 * time.Second
+
 // noteHoney records a honey reading and updates the dashboard when it changes. It returns the
 // honey on record (0 if none yet).
 func (e *Engine) noteHoney(h int64) int64 {
-	cur, rate, changed := e.honey.note(h, time.Now())
-	if changed {
-		e.OnHoney(cur, rate)
+	if e.honey.note(h, time.Now()) {
+		e.OnHoney(e.honey.info())
 	}
-	return cur
+	return e.honey.info().Total
+}
+
+// Honey is the current honey record.
+func (e *Engine) Honey() HoneyInfo { return e.honey.info() }
+
+// RestoreHoney puts back the honey saved when Lune last closed.
+func (e *Engine) RestoreHoney(i HoneyInfo) { e.honey.restore(i) }
+
+// RefreshHoney reads the honey counter once while the macro is stopped (the dashboard's refresh
+// button). It doesn't bring Roblox to the front.
+func (e *Engine) RefreshHoney() (HoneyInfo, bool) {
+	if e.State() != Stopped {
+		return e.honey.info(), true // the live reader is already on it
+	}
+	h := win.FindRoblox()
+	if h == 0 {
+		return e.honey.info(), false
+	}
+	e.Hwnd, e.Rect = h, win.ClientRect(h)
+	ok := e.honey.note(e.ReadHoney(), time.Now())
+	i := e.honey.info()
+	e.OnHoney(i)
+	return i, ok || i.Total > 0
 }

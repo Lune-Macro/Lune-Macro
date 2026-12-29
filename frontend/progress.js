@@ -12,11 +12,7 @@
 
   // ---------- numbers ----------
   const fmt = (n) => Number(n || 0).toLocaleString();
-  function short(n) {
-    n = Number(n || 0);
-    for (const [v, s] of [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]]) if (n >= v) return +(n / v).toFixed(n / v >= 100 ? 0 : n / v >= 10 ? 1 : 2) + s;
-    return fmt(n);
-  }
+  const short = (n) => window.LuneFmt.short(n);
   function parseAmount(t) { // "15M", "1.5b", "12,400,000"
     const m = String(t || "").trim().toLowerCase().replace(/,/g, "").match(/^(\d+(?:\.\d+)?)\s*([kmbt])?$/);
     return m ? Math.round(parseFloat(m[1]) * ({ k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[m[2]] || 1)) : null;

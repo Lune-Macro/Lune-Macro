@@ -191,3 +191,19 @@ body.w-tiny #tabs{padding:0 6px}
 
 .slot-chk .chk-row{display:flex;align-items:center;gap:6px;height:30px;color:var(--muted);font-size:calc(12px * var(--fs))}
 .slot-chk input{margin:0;accent-color:var(--accent)}
+
+/* honey card */
+.sp-metrics.hn{grid-template-columns:1.25fr 1fr 1fr 1fr}
+.sp-metrics small{display:block;margin-top:2px;font-size:calc(10.5px * var(--fs));color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hn-main span{display:flex !important;align-items:center;gap:6px}
+.hn-state{font-style:normal;font-size:calc(9.5px * var(--fs));font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:0 5px;border-radius:999px;background:var(--hover);color:var(--dim);line-height:15px}
+.hn-state.running{background:var(--accent-soft);color:var(--accent)}
+.hn-state.paused{color:var(--warn)}
+.hn-refresh{all:unset;cursor:pointer;display:grid;place-items:center;width:18px;height:18px;border-radius:4px;color:var(--dim);margin-left:auto}
+.hn-refresh:hover{background:var(--hover);color:var(--text)}
+.hn-refresh:disabled{opacity:.4;cursor:default}
+.hn-refresh[hidden]{display:none}
+.hn-refresh svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#m-honey{transition:color .6s}
+#m-honey.hn-up{color:var(--accent);transition:none}
+@media (max-width:760px){.sp-metrics.hn{grid-template-columns:1fr 1fr}.sp-metrics.hn div:nth-child(3){border-left:0}.sp-metrics.hn div:nth-child(n+3){border-top:1px solid var(--line)}}

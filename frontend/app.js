@@ -105,15 +105,45 @@ window.arc = app;
 
 let runMs = 0, runFrom = 0, tick = null;
 function fmt(ms) { const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60; return [h, m, x].map((v) => String(v).padStart(2, "0")).join(":"); }
-function short(n) {
-  const u = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]];
-  for (const [v, l] of u) if (n >= v) return (n / v).toFixed(n / v >= 100 ? 0 : 2) + l;
-  return String(n);
+const short = (n) => window.LuneFmt.short(n);
+// The honey card shows the engine's one honey record (engine.HoneyInfo): every number is a reading
+// of the in-game counter. Stopped or paused, the last reading stays and the rate shows 0/s.
+let honeyRec = null, honeyFlash = null;
+function rateText(r) { return r > 0 ? (r < 10 ? (+r.toFixed(1)) : short(Math.round(r))) + "/s" : "0/s"; }
+function whenText(ms) {
+  if (!ms) return "Not read yet";
+  const d = new Date(ms), today = new Date().toDateString() === d.toDateString();
+  return "Read " + (today ? "" : d.toLocaleDateString() + " ") + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
-function setHoney(total, rate) {
-  if (total > 0) $id("m-honey").textContent = short(total);
-  $id("m-rate").textContent = rate > 0 ? short(rate) + "/hr" : "—";
+function setHoney(h) {
+  if (!h || typeof h !== "object") return;
+  const prev = honeyRec;
+  honeyRec = h;
+  const el = $id("m-honey");
+  if (h.total > 0) {
+    el.textContent = short(h.total);
+    el.title = window.LuneFmt.full(h.total) + " honey";
+    if (prev && prev.total !== h.total) { // a subtle flash when a new reading changes it
+      el.classList.remove("hn-up"); void el.offsetWidth; el.classList.add("hn-up");
+      clearTimeout(honeyFlash); honeyFlash = setTimeout(() => el.classList.remove("hn-up"), 900);
+    }
+  }
+  const live = h.state === "running";
+  $id("m-hwhen").textContent = live ? "Live, read every few seconds" : (h.state === "paused" ? "Paused · " : "") + whenText(h.at);
+  const st = $id("m-hstate");
+  st.textContent = h.state || "stopped"; st.className = "hn-state " + (h.state || "stopped");
+  const earned = $id("m-earned");
+  if (h.total > 0 && (h.session || live)) {
+    earned.textContent = (h.session > 0 ? "+" : h.session < 0 ? "−" : "") + short(Math.abs(h.session));
+    earned.title = (h.session >= 0 ? "+" : "−") + window.LuneFmt.full(Math.abs(h.session)) + " honey";
+    $id("m-earned-sub").textContent = live ? "since you pressed Start" : "last session";
+  } else { earned.textContent = "—"; $id("m-earned-sub").innerHTML = "&nbsp;"; }
+  $id("m-rate").textContent = rateText(live ? h.per_sec : 0);
+  $id("m-rate").title = live && h.per_sec > 0 ? short(Math.round(h.per_sec * 3600)) + " per hour" : "";
+  $id("m-rate-sub").textContent = live ? "over the last minute" : "while running";
+  $id("m-hrefresh").hidden = live;
 }
+window.LuneHoney = { get: () => honeyRec };
 function timer(s) {
   const el = $id("timer");
   const show = () => { el.textContent = fmt(runMs + (runFrom ? Date.now() - runFrom : 0)); $id("m-session").textContent = el.textContent; };
@@ -459,6 +489,7 @@ async function init() {
     if (a.GetGatherInfo) gatherInfo = await a.GetGatherInfo();
     const info = await a.UIReady();
     $id("ver").textContent = "v" + info.version;
+    if (info.honey) setHoney(info.honey); // the honey saved when Lune last closed
     if (info.name) { document.title = info.name; document.querySelectorAll(".appname").forEach((e) => (e.textContent = info.name)); }
     if (!info.ocr) app.log("warn", new Date().toTimeString().slice(0, 8), "Windows OCR isn't available, so honey and quest reading are off.");
   } else { // plain browser preview: empty defaults, nothing fake
@@ -523,7 +554,11 @@ async function init() {
   if (window.runtime) {
     window.runtime.EventsOn("log", (kind, time, text) => app.log(kind, time, text));
     window.runtime.EventsOn("state", (s) => app.setState(s));
-    window.runtime.EventsOn("honey", (total, rate) => setHoney(total, rate));
+    window.runtime.EventsOn("honey", (h) => setHoney(h));
+    $id("m-hrefresh").onclick = async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try { setHoney(await api().RefreshHoney()); } finally { b.disabled = false; }
+    };
     window.runtime.EventsOn("quests", (list) => renderQuests(list));
     window.runtime.EventsOn("flush", flushAll);
   }

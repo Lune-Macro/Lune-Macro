@@ -46,9 +46,10 @@ type App struct {
 }
 
 type Info struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
-	OCR     bool   `json:"ocr"`
+	Name    string           `json:"name"`
+	Version string           `json:"version"`
+	OCR     bool             `json:"ocr"`
+	Honey   engine.HoneyInfo `json:"honey"` // the last honey record (restored from honey.json)
 }
 
 func NewApp() *App {
@@ -59,7 +60,13 @@ func NewApp() *App {
 	}
 	a.eng = engine.New(a.config, a.Log)
 	a.eng.OnState = func(s engine.State) { a.emit("state", string(s)) }
-	a.eng.OnHoney = func(total, rate int64) { a.emit("honey", total, rate) }
+	if h, ok := engine.LoadHoney(honeyPath()); ok {
+		a.eng.RestoreHoney(h)
+	}
+	a.eng.OnHoney = func(h engine.HoneyInfo) {
+		a.emit("honey", h)
+		a.saveHoney(h, h.State == "stopped") // right away on a stop, every 15 s while tracking
+	}
 	a.eng.OnQuests = func(q []quests.Quest) { a.emit("quests", q) }
 	return a
 }
@@ -105,6 +112,7 @@ func (a *App) saveWindow() {
 func (a *App) beforeClose(ctx context.Context) bool {
 	if !a.closing {
 		logFile("info", "Windows asked Lune to close (Alt+F4, the taskbar, or shutting down)")
+		a.saveHoney(a.eng.Honey(), true)
 		a.emit("flush")
 		time.Sleep(350 * time.Millisecond)
 	}
@@ -114,6 +122,7 @@ func (a *App) beforeClose(ctx context.Context) bool {
 
 func (a *App) shutdown(context.Context) {
 	a.eng.Stop()
+	a.saveHoney(a.eng.Honey(), true)
 	a.hk.Stop()
 }
 
@@ -165,7 +174,7 @@ func (a *App) UIReady() Info {
 		a.emit("log", l[0], l[1], l[2])
 	}
 	a.emit("state", string(a.eng.State()))
-	return Info{Name: AppName, Version: Version, OCR: ocr.Available()}
+	return Info{Name: AppName, Version: Version, OCR: ocr.Available(), Honey: a.eng.Honey()}
 }
 
 func (a *App) GetConfig() config.Config { return a.config() }
@@ -478,6 +487,7 @@ func (a *App) WinMinimize() { runtime.WindowMinimise(a.ctx) }
 func (a *App) WinClose() {
 	logFile("info", "Closed with the close button")
 	a.eng.Stop()
+	a.saveHoney(a.eng.Honey(), true)
 	a.closing = true
 	a.saveWindow()
 	runtime.Quit(a.ctx)
@@ -673,3 +683,39 @@ func (a *App) ToolTestWebhook() {
 func encodeB64(b []byte) string { return base64Std.EncodeToString(b) }
 
 var base64Std = base64.StdEncoding
+
+// ---- honey record ----
+
+func honeyPath() string { return filepath.Join(config.Dir(), "honey.json") }
+
+var (
+	honeySaveMu sync.Mutex
+	honeySaved  time.Time
+)
+
+// saveHoney keeps the last honey record on disk: now, or at most every 15 seconds while it's
+// changing (so a crash loses little). A record without a good reading is never saved.
+func (a *App) saveHoney(h engine.HoneyInfo, now bool) {
+	honeySaveMu.Lock()
+	defer honeySaveMu.Unlock()
+	if h.Total <= 0 || (!now && time.Since(honeySaved) < 15*time.Second) {
+		return
+	}
+	if err := engine.SaveHoney(honeyPath(), h, time.Now().UnixMilli()); err != nil {
+		logFile("warn", "Couldn't save honey: "+err.Error())
+		return
+	}
+	honeySaved = time.Now()
+}
+
+// GetHoney is the current honey record.
+func (a *App) GetHoney() engine.HoneyInfo { return a.eng.Honey() }
+
+// RefreshHoney reads the honey counter once while the macro is stopped (the refresh button).
+func (a *App) RefreshHoney() engine.HoneyInfo {
+	h, ok := a.eng.RefreshHoney()
+	if !ok {
+		a.Log("warn", "Couldn't read honey. Is Bee Swarm open and the honey counter visible (not covered by Lune)?")
+	}
+	return h
+}
