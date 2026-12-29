@@ -7,3 +7,10 @@ build/*.exe
 .DS_Store
 Thumbs.db
 __pycache__/
+
+# Lune Helper secrets and data: never commit these
+lunehelper.json
+lunebot.json
+lunehelper.db
+lunehelper.log
+*.db
