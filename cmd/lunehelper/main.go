@@ -1,8 +1,8 @@
-// Command lunebot is the Lune Discord server's bot: public help detection, logging, automod,
+// Command lunehelper (Lune Helper) is the Lune Discord server's bot: public help detection, logging, automod,
 // regex rules, moderation, suggestions, bug reports, announcements and community commands.
 // It's separate from Lune Remote (the bot inside the Lune app that controls the macro).
 //
-// The token comes from the LUNEBOT_TOKEN environment variable, or from lunebot.json next to the
+// The token comes from the LUNEHELPER_TOKEN environment variable, or from lunehelper.json next to the
 // program:
 //
 //	{
@@ -53,13 +53,13 @@ func main() {
 		data = cfg.DataDir
 	}
 	_ = os.MkdirAll(data, 0o700)
-	logf, _ := os.OpenFile(filepath.Join(data, "lunebot.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	logf, _ := os.OpenFile(filepath.Join(data, "lunehelper.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if logf != nil {
 		log.SetOutput(io.MultiWriter(os.Stderr, logf))
 	}
-	log.Printf("Lune server bot %s starting", BotVersion)
+	log.Printf("Lune Helper %s starting", BotVersion)
 
-	st, err := OpenStore(filepath.Join(data, "lunebot.db"))
+	st, err := OpenStore(filepath.Join(data, "lunehelper.db"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -101,11 +101,11 @@ func main() {
 		}
 		if strings.Contains(err.Error(), "4014") {
 			log.Print("Discord refused the connection: turn on the Server Members and Message Content intents in the Developer Portal (Bot → Privileged Gateway Intents).")
-			os.Exit(3) // a setup problem: run-lunebot.bat stops instead of retrying
+			os.Exit(3) // a setup problem: run-lunehelper.bat stops instead of retrying
 		}
 		if strings.Contains(err.Error(), "4004") || strings.Contains(strings.ToLower(err.Error()), "authentication") {
-			log.Print("Discord rejected the token. Reset it in the Developer Portal and put the new one in lunebot.json (or LUNEBOT_TOKEN).")
-			os.Exit(3) // a setup problem: run-lunebot.bat stops instead of retrying
+			log.Print("Discord rejected the token. Reset it in the Developer Portal and put the new one in lunehelper.json (or LUNEHELPER_TOKEN).")
+			os.Exit(3) // a setup problem: run-lunehelper.bat stops instead of retrying
 		}
 		wait := time.Duration(min(attempt*attempt, 60)) * time.Second
 		log.Printf("couldn't connect (%v), trying again in %s", err, wait)
@@ -126,7 +126,8 @@ func main() {
 
 func loadFileConfig(dir string) (fileConfig, error) {
 	var c fileConfig
-	p := filepath.Join(dir, "lunebot.json")
+	p := filepath.Join(dir, "lunehelper.json")
+	migrateOldNames(dir)
 	raw, err := os.ReadFile(p)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return c, err
@@ -136,7 +137,7 @@ func loadFileConfig(dir string) (fileConfig, error) {
 			return c, fmt.Errorf("%s isn't valid JSON: %v", p, err)
 		}
 	}
-	if t := os.Getenv("LUNEBOT_TOKEN"); t != "" {
+	if t := os.Getenv("LUNEHELPER_TOKEN"); t != "" {
 		c.Token = t
 	}
 	c.Token = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(c.Token), "Bot "))
@@ -144,9 +145,9 @@ func loadFileConfig(dir string) (fileConfig, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			sample, _ := json.MarshalIndent(fileConfig{}, "", "  ")
 			_ = os.WriteFile(p, sample, 0o600)
-			return c, fmt.Errorf("made %s: put the bot's token in it (or set LUNEBOT_TOKEN), then run this again", p)
+			return c, fmt.Errorf("made %s: put the bot's token in it (or set LUNEHELPER_TOKEN), then run this again", p)
 		}
-		return c, fmt.Errorf("no token: put it in %s or set LUNEBOT_TOKEN", p)
+		return c, fmt.Errorf("no token: put it in %s or set LUNEHELPER_TOKEN", p)
 	}
 	return c, nil
 }
@@ -202,4 +203,20 @@ func (b *Bot) addCommands() {
 	b.reg.Add(b.regexCommand(), b.automodCommand(), b.welcomeCommand())
 	b.helpForms()
 	b.confirmButtons()
+}
+
+// migrateOldNames renames files from when the bot was called LuneBot, so an existing token,
+// database and backups carry over.
+func migrateOldNames(dir string) {
+	for _, n := range [][2]string{{"lunebot.json", "lunehelper.json"}, {"lunebot.db", "lunehelper.db"}, {"lunebot.log", "lunehelper.log"}} {
+		old, cur := filepath.Join(dir, n[0]), filepath.Join(dir, n[1])
+		if _, err := os.Stat(cur); err == nil {
+			continue
+		}
+		_ = os.Rename(old, cur)
+	}
+	olds, _ := filepath.Glob(filepath.Join(dir, "backups", "lunebot-*.db"))
+	for _, o := range olds {
+		_ = os.Rename(o, filepath.Join(filepath.Dir(o), "lunehelper-"+strings.TrimPrefix(filepath.Base(o), "lunebot-")))
+	}
 }

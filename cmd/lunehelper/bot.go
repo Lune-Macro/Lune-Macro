@@ -22,7 +22,7 @@ type Bot struct {
 	hcd         cooldowns // help detection cooldowns
 	start       time.Time
 	dir         string // where the database, backups and logs live
-	feedChannel string // fallback channel for new-version posts (from lunebot.json)
+	feedChannel string // fallback channel for new-version posts (from lunehelper.json)
 
 	comps  map[string]func(c *Ctx, args []string) error // buttons/selects by custom ID prefix
 	modals map[string]func(c *Ctx, args []string, f map[string]string) error

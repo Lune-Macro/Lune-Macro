@@ -1,4 +1,4 @@
-# Lune server bot
+# Lune Helper
 
 The community bot for the Lune Discord server. It's completely separate from **Lune Remote**
 (Lune's own bot in Settings → Notifications → Discord bot, which controls your macro). This one
@@ -16,14 +16,14 @@ runs the server: help, moderation, logs, automod, suggestions, bug reports and a
    Manage Channels, Manage Roles, Kick Members, Ban Members, Moderate Members, View Audit Log.
    Open the link and pick the server. Then drag the bot's role **above** the roles it should manage
    (Discord won't let a bot act on anyone whose top role is higher than its own).
-4. **Give it the token.** Either set the `LUNEBOT_TOKEN` environment variable, or run
-   `LuneBot.exe` once: it creates `lunebot.json` next to itself. Put the token in it:
+4. **Give it the token.** Either set the `LUNEHELPER_TOKEN` environment variable, or run
+   `LuneHelper.exe` once: it creates `lunehelper.json` next to itself. Put the token in it:
    ```json
    { "token": "…", "data_dir": "", "announce_channel": "" }
    ```
    `data_dir` is where the database, backups and log go (empty = next to the exe).
    `announce_channel` is an optional fallback channel for new-version posts.
-5. **Run it** with `run-lunebot.bat`, which restarts it if it ever stops.
+5. **Run it** with `run-lunehelper.bat`, which restarts it if it ever stops.
 6. In Discord, run **/setup** (Administrator). It walks through channels (help, logs, staff,
    suggestions, bug reports, welcome, announcements), roles and features page by page.
 
@@ -48,7 +48,7 @@ Staff commands need **Moderate Members** (or a staff role set in /setup); config
 
 ## Notes
 
-- Settings are per server and stored in `lunebot.db`; a backup is made daily into `backups/`
+- Settings are per server and stored in `lunehelper.db`; a backup is made daily into `backups/`
   (the last 7 are kept).
 - New Lune versions are read from `https://lune-macro.github.io/releases.json` (written by the site
   build) and posted to each server's announcements channel. On the first run it only remembers the
@@ -60,8 +60,8 @@ Staff commands need **Moderate Members** (or a staff role set in /setup); config
 ## Building and testing
 
 ```
-GOOS=windows go build -ldflags "-s -w" -o LuneBot.exe ./cmd/lunebot
-go test ./cmd/lunebot
+GOOS=windows go build -ldflags "-s -w" -o LuneHelper.exe ./cmd/lunehelper
+go test ./cmd/lunehelper
 ```
 
 The tests check every command against Discord's limits, the help detector, automod, regex rules,

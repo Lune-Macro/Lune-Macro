@@ -260,7 +260,7 @@ func (b *Bot) utilityCommands() []*Command {
 			Run: func(c *Ctx) error {
 				var ms runtime.MemStats
 				runtime.ReadMemStats(&ms)
-				e := Embed(colLune, "Lune", "The Lune Discord server's bot.")
+				e := Embed(colLune, "Lune Helper", "The Lune Discord server's bot.")
 				e.Thumbnail = &discordgo.MessageEmbedThumbnail{URL: c.S.State.User.AvatarURL("256")}
 				e.Fields = []*discordgo.MessageEmbedField{
 					{Name: "Uptime", Value: durText(time.Since(c.B.start)), Inline: true},
@@ -270,7 +270,7 @@ func (b *Bot) utilityCommands() []*Command {
 					{Name: "Commands", Value: fmt.Sprint(len(c.B.reg.list)), Inline: true},
 					{Name: "Memory", Value: fmt.Sprintf("%.0f MB", float64(ms.Alloc)/1e6), Inline: true},
 				}
-				e.Footer = &discordgo.MessageEmbedFooter{Text: "Source: " + github + "/tree/main/cmd/lunebot"}
+				e.Footer = &discordgo.MessageEmbedFooter{Text: "Source: " + github + "/tree/main/cmd/lunehelper"}
 				return c.Reply(e, false)
 			}},
 		{Name: "ping", Desc: "Check the bot's response time", Category: "Info", Prefix: true, Cooldown: 3,

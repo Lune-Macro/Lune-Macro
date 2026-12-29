@@ -13,7 +13,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-// Store is the bot's database: a single bbolt file (lunebot.db) next to the bot. bbolt is an
+// Store is the bot's database: a single bbolt file (lunehelper.db) next to the bot. bbolt is an
 // embedded, transactional key/value store: every write is atomic and survives a crash or a
 // power cut, and readers and writers never block each other's view of the data.
 //
@@ -233,12 +233,12 @@ func (s *Store) Backup(dir string, keep int) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	p := filepath.Join(dir, "lunebot-"+time.Now().Format("2006-01-02-150405")+".db")
+	p := filepath.Join(dir, "lunehelper-"+time.Now().Format("2006-01-02-150405")+".db")
 	err := s.db.View(func(tx *bolt.Tx) error { return tx.CopyFile(p, 0o600) })
 	if err != nil {
 		return "", err
 	}
-	files, _ := filepath.Glob(filepath.Join(dir, "lunebot-*.db"))
+	files, _ := filepath.Glob(filepath.Join(dir, "lunehelper-*.db"))
 	sort.Strings(files)
 	for len(files) > keep {
 		os.Remove(files[0])
@@ -249,7 +249,7 @@ func (s *Store) Backup(dir string, keep int) (string, error) {
 
 // LastBackup is when the newest backup in dir was made.
 func LastBackup(dir string) time.Time {
-	files, _ := filepath.Glob(filepath.Join(dir, "lunebot-*.db"))
+	files, _ := filepath.Glob(filepath.Join(dir, "lunehelper-*.db"))
 	var t time.Time
 	for _, f := range files {
 		if st, err := os.Stat(f); err == nil && st.ModTime().After(t) {
