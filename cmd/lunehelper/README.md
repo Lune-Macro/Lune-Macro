@@ -40,7 +40,7 @@ runs the server: help, moderation, logs, automod, suggestions, bug reports and a
 | Server | `/welcome` `/announce` `/announcements` `/autoresponder` `/rolepanel`, a starboard (set in `/config general`), logs for messages, members, moderation, channels, roles, voice and the bot itself |
 | Config | `/setup` `/config` (show, reset, export, import) `/alias` `/permissions` `/cooldown` |
 
-Most commands also work as messages with the prefix (`!` by default) or by mentioning the bot:
+Every command also works as a message with the prefix (`!` by default) or by mentioning the bot (forms like `/report` still need the slash version):
 `@Lune av @someone`, `!warnings @someone`, `!whois`.
 
 Staff commands need **Moderate Members** (or a staff role set in /setup); config needs

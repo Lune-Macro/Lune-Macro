@@ -693,3 +693,52 @@ func TestE2ESetupPages(t *testing.T) {
 		}
 	}
 }
+
+func TestE2EPrefixCommands(t *testing.T) {
+	b, f := e2eBot(t)
+	for _, c := range b.reg.list {
+		if !c.Prefix {
+			t.Errorf("/%s isn't a message command", c.Name)
+		}
+	}
+	// staff commands with the prefix: purge asks to confirm, then deletes
+	say(b, userBob, "!purge 5")
+	if p := f.find("POST", "/channels/"+chanGeneral+"/messages"); len(p) != 1 || !strings.Contains(p[0].Raw, "cf:") {
+		t.Fatalf("!purge didn't ask:\n%s", f.dump())
+	}
+	var tok string
+	pendMu.Lock()
+	for k := range pends {
+		tok = k
+	}
+	pendMu.Unlock()
+	click(b, userBob, "cf:"+tok+":y")
+	if len(f.find("POST", "/bulk-delete")) != 1 {
+		t.Fatalf("!purge didn't delete:\n%s", f.dump())
+	}
+	// a member can't use staff commands this way either
+	f.reset()
+	say(b, userAlice, "!purge 5")
+	if p := f.find("POST", "/channels/"+chanGeneral+"/messages"); len(p) != 1 || !strings.Contains(p[0].Raw, "permission") {
+		t.Fatalf("member ran !purge:\n%s", f.dump())
+	}
+	// subcommands, choices and the bot mention work too
+	b.cd.m = nil
+	f.reset()
+	say(b, ownerID, "<@"+botID+"> helpdetect sensitivity high")
+	if b.cfg.get(guildID).Help.Sensitivity != sensHigh {
+		t.Fatalf("@Lune helpdetect sensitivity high didn't apply:\n%s", f.dump())
+	}
+	f.reset()
+	say(b, ownerID, "!helpdetect settings on 1 1")
+	if g := b.cfg.get(guildID); g.Help.CooldownS != 1 || g.Help.ChannelQuietS != 1 || !g.Help.Enabled {
+		t.Fatalf("!helpdetect settings on 1 1: %+v\n%s", g.Help, f.dump())
+	}
+	// forms can't open from a message: it says so instead of failing silently
+	f.reset()
+	_, _ = b.cfg.edit(guildID, func(g *GuildConfig) error { g.BugChannel = chanStaff; return nil })
+	say(b, userAlice, "!report")
+	if p := f.find("POST", "/channels/"+chanGeneral+"/messages"); len(p) != 1 || !strings.Contains(p[0].Raw, "slash command") {
+		t.Fatalf("!report:\n%s", f.dump())
+	}
+}

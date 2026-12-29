@@ -217,6 +217,7 @@ func (r *Registry) Add(cmds ...*Command) {
 		if c.Perm == "" {
 			c.Perm = PermEveryone
 		}
+		c.Prefix = true // every command also works as a message command ("!purge 10", "@Lune warn @x spam")
 		if _, dup := r.by[c.Name]; dup {
 			panic("duplicate command " + c.Name)
 		}
