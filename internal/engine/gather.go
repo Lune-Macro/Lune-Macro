@@ -20,6 +20,7 @@ import (
 	"lune/internal/config"
 	"lune/internal/natro"
 	"lune/internal/patterns"
+	"lune/internal/quests"
 	"lune/internal/vision"
 	"lune/internal/win"
 )
@@ -50,10 +51,11 @@ type bot struct {
 	buffSince     time.Time // since when
 	buffLogged    int       // haste stacks last logged
 	driftWarned   bool
-	shiftOn       bool        // Lune turned Shift Lock on and hasn't turned it off yet
-	shiftSeen     bool        // the Shift Lock icon has been seen, so its absence means it's off
-	why           string      // what this gather trip is for (a quest), for the Discord message
-	logShot       *image.RGBA // the view right after clicking the quest log button
+	questDumped   map[quests.Giver]bool // quests already saved to debug for unreadable goals
+	shiftOn       bool                  // Lune turned Shift Lock on and hasn't turned it off yet
+	shiftSeen     bool                  // the Shift Lock icon has been seen, so its absence means it's off
+	why           string                // what this gather trip is for (a quest), for the Discord message
+	logShot       *image.RGBA           // the view right after clicking the quest log button
 }
 
 // ---------- screen helpers ----------

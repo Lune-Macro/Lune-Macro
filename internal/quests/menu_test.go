@@ -1,6 +1,9 @@
 package quests
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Lines as OCR gives them from the pinned list in a player's screenshot (Dec 2026).
 var pinnedLines = []string{
@@ -132,5 +135,23 @@ func TestParseMenuGoalsWithoutProgress(t *testing.T) {
 	}
 	if q.OnlyManualLeft() {
 		t.Error("the pollen goals are Lune's, so it isn't only manual goals left")
+	}
+}
+
+func TestParseMenuOCRDigits(t *testing.T) {
+	got := MenuToQuests(ParseMenu([]string{
+		"Tickle The Wind",
+		"Collect Pollen from the Mountain Top Field. 71.528.552/l.OOO.OOO",
+		"Collect Pollen from the Dandelion Field. l.OOO.OOO/l.OOO.OOO",
+	}))
+	q := got[Spirit]
+	if len(q.Goals) != 2 || q.Goals[0].State != Complete || q.Goals[1].State != Complete {
+		t.Fatalf("%+v", q.Goals)
+	}
+	if strings.Contains(q.Goals[0].Text, "71") {
+		t.Errorf("progress left in the goal text: %q", q.Goals[0].Text)
+	}
+	if (Quest{Giver: Spirit, Found: true}).OnlyManualLeft() {
+		t.Error("a quest with no goals read isn't 'only manual left'")
 	}
 }

@@ -21,6 +21,7 @@ type MenuQuest struct {
 
 var (
 	reProgress = regexp.MustCompile(`(?i)(\d[\d,. ]*\d|\d)\s*/\s*(\d[\d,. ]*\d|\d)|\(\s*(\d+(?:[.,]\d+)?)\s*%\s*\)|\bcomplete\s*!?`)
+	reOCRNum   = regexp.MustCompile(`[0-9OoIl|.,]+\s*/\s*[0-9OoIl|.,]+`) // "71.528.552/l.OOO.OOO"
 	reNoise    = regexp.MustCompile(`[×✓☑✔☐□■]`)
 	reBoxEnd   = regexp.MustCompile(`\s+[0oO@vVxX✓]$`)                             // a pin box read as a letter
 	rePossess  = regexp.MustCompile(`(?i)^[a-z]+ (bear|bee|bug|cub|mole)['’]?s\b`) // "Panda Bear's ...", any giver
@@ -29,6 +30,18 @@ var (
 		"find", "catch", "harvest", "spend", "donate", "give", "open", "level", "discover", "reach", "upgrade",
 		"apply", "beat", "obtain", "smash", "stomp", "summon", "produce", "build", "help", "eat", "throw"}
 )
+
+// fixOCRNumbers turns letters OCR reads in place of digits back into digits, inside "x/y" progress:
+// "71.528.552/l.OOO.OOO" -> "71.528.552/1.000.000".
+func fixOCRNumbers(s string) string {
+	return reOCRNum.ReplaceAllStringFunc(s, func(m string) string {
+		// a real progress has digits, or at least a few zeros read as O ("l.OOO.OOO/l.OOO.OOO")
+		if !strings.ContainsAny(m, "0123456789") && strings.Count(strings.ToLower(m), "o") < 3 {
+			return m
+		}
+		return strings.NewReplacer("O", "0", "o", "0", "I", "1", "l", "1", "|", "1").Replace(m)
+	})
+}
 
 func startsWithVerb(s string) bool {
 	w := strings.ToLower(strings.TrimLeft(s, " -•*"))
@@ -112,7 +125,7 @@ func ParseMenu(lines []string) []MenuQuest {
 	noProgress := -1 // index of the last goal read without its progress
 	flush := func() { buf = "" }
 	for _, raw := range lines {
-		line := strings.TrimSpace(reSpaces.ReplaceAllString(reNoise.ReplaceAllString(raw, " "), " "))
+		line := fixOCRNumbers(strings.TrimSpace(reSpaces.ReplaceAllString(reNoise.ReplaceAllString(raw, " "), " ")))
 		if line == "" {
 			continue
 		}

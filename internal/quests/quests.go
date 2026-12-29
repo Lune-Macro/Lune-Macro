@@ -98,7 +98,7 @@ func canDo(k Kind) bool { return k == Collect }
 
 // OnlyManualLeft: nothing Lune can do is left, but the quest isn't done.
 func (q Quest) OnlyManualLeft() bool {
-	if !q.Found || q.Done() {
+	if !q.Found || q.Done() || len(q.Goals) == 0 { // no goals read: not sure of anything
 		return false
 	}
 	for _, g := range q.Goals {

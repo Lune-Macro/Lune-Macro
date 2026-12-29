@@ -9,6 +9,7 @@ package engine
 import (
 	"fmt"
 	"image"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -121,7 +122,7 @@ func (b *bot) readQuests(givers []quests.Giver) map[quests.Giver]quests.Quest {
 	got := quests.MenuToQuests(quests.ParseMenu(lines))
 	missing := 0
 	for _, g := range givers {
-		if _, ok := got[g]; !ok {
+		if q, ok := got[g]; !ok || len(q.Goals) == 0 { // not pinned, or its goals couldn't be read
 			missing++
 		}
 	}
@@ -161,6 +162,16 @@ func (b *bot) readQuests(givers []quests.Giver) map[quests.Giver]quests.Quest {
 		}
 	}
 	for _, g := range givers {
+		if q, ok := got[g]; ok && q.Found && len(q.Goals) == 0 && !b.questDumped[g] {
+			if b.questDumped == nil {
+				b.questDumped = map[quests.Giver]bool{}
+			}
+			b.questDumped[g] = true
+			shot := b.grab(0, 0, b.e.Rect.W, b.e.Rect.H)
+			path := saveDebug("quest-no-goals", shot)
+			_ = os.WriteFile(strings.TrimSuffix(path, ".png")+".txt", []byte(strings.Join(b.listLines(), "\n")), 0o644)
+			b.e.Log("warn", fmt.Sprintf("Found %s's quest %q but couldn't read its goals. Saved the view and the text read to %s (.txt)", g.Name(), q.Name, path))
+		}
 		if q, ok := got[g]; ok {
 			q.Read = time.Now()
 			out[g] = q
