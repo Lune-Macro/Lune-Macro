@@ -263,6 +263,14 @@
   // shaded backgrounds like Precise's carry on correctly. Built once per icon on a canvas.
   const PAD = 208, ICPX = 96; // padded canvas size, and the icon's size inside it
   const padded = new Map();
+  // bees whose cell background should be one of the icon's own colours rather than its edge colour
+  const BG_PICK = {
+    Vector: (r, g, b) => Math.min(r, g, b) > 200 && Math.max(r, g, b) - Math.min(r, g, b) < 30, // white
+    Photon: (r, g, b) => r > 180 && g > 170 && b < 120 && Math.abs(r - g) < 60,                 // yellow
+    Tabby: (r, g, b) => r > 180 && g > 90 && g < 190 && b < 110 && r - g > 40,                  // orange
+    Crimson: (r, g, b) => r > 150 && g < 90 && b < 100,                                         // red
+    Cobalt: (r, g, b) => b > 150 && r < 90 && g < 120,                                          // blue
+  };
   let padRedraw = 0;
   function paddedFor(url) {
     if (padded.has(url)) return padded.get(url);
@@ -278,52 +286,31 @@
         ig.drawImage(img, 0, 0, ICPX, ICPX);
         const src = ig.getImageData(0, 0, ICPX, ICPX).data;
         const px = (x, y) => { const i = (y * ICPX + x) * 4; return [src[i], src[i + 1], src[i + 2]]; };
-        // 2. the background colour at each corner: the most common colour in a band just inside the
-        //    icon's edge around that corner. Counting (not stretching edge pixels outward) means
-        //    stripes, hair and other details at the edge can't smear into streaks.
-        const IN = 3, BAND = 8, half = ICPX >> 1;
-        const corner = (cx, cy) => { // cx, cy: 0 = left/top half, 1 = right/bottom half
-          const buckets = new Map();
-          const add = (x, y) => {
-            const [r, gg, b] = px(x, y), key = (r >> 4) << 8 | (gg >> 4) << 4 | (b >> 4);
-            const e = buckets.get(key) || [0, 0, 0, 0];
-            e[0]++; e[1] += r; e[2] += gg; e[3] += b; buckets.set(key, e);
-          };
-          const xs = cx ? [half, ICPX] : [0, half], ys = cy ? [half, ICPX] : [0, half];
-          for (let x = xs[0]; x < xs[1]; x++) for (let k = IN; k < IN + BAND; k++) add(x, cy ? ICPX - 1 - k : k);
-          for (let y = ys[0]; y < ys[1]; y++) for (let k = IN; k < IN + BAND; k++) add(cx ? ICPX - 1 - k : k, y);
-          let best = null;
-          for (const e of buckets.values()) if (!best || e[0] > best[0]) best = e;
-          return [best[1] / best[0], best[2] / best[0], best[3] / best[0]];
+        // 2. one solid background colour for the whole cell: the most common colour in a band just
+        //    inside the icon's edge. A few bees whose edge colour isn't their real background name it
+        //    instead, and the most common pixel of that colour anywhere in the icon is used.
+        const IN = 3, BAND = 8;
+        const buckets = new Map(), only = BG_PICK[(url.split("/").pop() || "").replace(/\.png$/i, "")];
+        const add = (x, y) => {
+          const [r, gg, b] = px(x, y);
+          if (only && !only(r, gg, b)) return;
+          const key = (r >> 4) << 8 | (gg >> 4) << 4 | (b >> 4), e = buckets.get(key) || [0, 0, 0, 0];
+          e[0]++; e[1] += r; e[2] += gg; e[3] += b; buckets.set(key, e);
         };
-        const TL = corner(0, 0), TR = corner(1, 0), BL = corner(0, 1), BR = corner(1, 1);
-        // 3. fill the cell with the four corner colours blended smoothly (flat in the middle of each side)
+        if (only) { for (let y = 0; y < ICPX; y++) for (let x = 0; x < ICPX; x++) add(x, y); }
+        else for (let t = 0; t < ICPX; t++) for (let k = IN; k < IN + BAND; k++) { add(t, k); add(t, ICPX - 1 - k); add(k, t); add(ICPX - 1 - k, t); }
+        let best = null;
+        for (const e of buckets.values()) if (!best || e[0] > best[0]) best = e;
+        if (!best) throw new Error("no background colour");
+        const bg = `rgb(${Math.round(best[1] / best[0])},${Math.round(best[2] / best[0])},${Math.round(best[3] / best[0])})`;
+        // 3. fill the cell with it, then the icon on top as-is (no fading), minus its outer few
+        //    pixels, which are often a darker rim that would show as a square outline
         const c = document.createElement("canvas");
         c.width = c.height = PAD;
-        const g = c.getContext("2d", { willReadFrequently: true });
+        const g = c.getContext("2d");
         const o = (PAD - ICPX) / 2;
-        const id = g.createImageData(PAD, PAD), d = id.data;
-        const ease = (t) => { t = Math.min(1, Math.max(0, (t - 0.3) / 0.4)); return t * t * (3 - 2 * t); };
-        for (let y = 0; y < PAD; y++) {
-          const v = ease(y / (PAD - 1));
-          for (let x = 0; x < PAD; x++) {
-            const u = ease(x / (PAD - 1)), i = (y * PAD + x) * 4;
-            for (let k = 0; k < 3; k++) {
-              const top = TL[k] + (TR[k] - TL[k]) * u, bot = BL[k] + (BR[k] - BL[k]) * u;
-              d[i + k] = top + (bot - top) * v;
-            }
-            d[i + 3] = 255;
-          }
-        }
-        g.putImageData(id, 0, 0);
-        // 4. the icon on top, its outer few pixels faded so no square edge shows
-        const fade = ig.getImageData(0, 0, ICPX, ICPX), fd = fade.data, F = 9;
-        for (let y = 0; y < ICPX; y++) for (let x = 0; x < ICPX; x++) {
-          const e = Math.min(x, y, ICPX - 1 - x, ICPX - 1 - y);
-          if (e < F) fd[(y * ICPX + x) * 4 + 3] = Math.round(255 * Math.max(0, e - 1) / (F - 1));
-        }
-        ig.putImageData(fade, 0, 0);
-        g.drawImage(ic, o, o);
+        g.fillStyle = bg; g.fillRect(0, 0, PAD, PAD);
+        g.drawImage(ic, IN, IN, ICPX - 2 * IN, ICPX - 2 * IN, o + IN, o + IN, ICPX - 2 * IN, ICPX - 2 * IN);
         padded.set(url, c.toDataURL("image/png"));
       } catch (e) { /* draw the plain icon instead */ }
       clearTimeout(padRedraw);
