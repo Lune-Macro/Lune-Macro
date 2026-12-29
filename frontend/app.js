@@ -66,6 +66,7 @@ const app = {
   log(kind, time, text) {
     const l = { kind: ["info", "warn", "error", "done"].includes(kind) ? kind : "info", time, text: String(text) };
     LOG.lines.push(l);
+    document.dispatchEvent(new CustomEvent("lune-log", { detail: l }));
     const cap = (cfg && cfg.settings.log_limit) || 1000;
     let trimmed = false;
     while (LOG.lines.length > cap) { LOG.lines.shift(); trimmed = true; }
@@ -80,25 +81,45 @@ const app = {
     }
   },
   state: "stopped",
-  setState(s) {
-    app.state = s;
-    timer(s);
-    const names = { stopped: "Stopped", running: "Running", paused: "Paused" };
+  why: "",
+  // The engine's real state (engine.State): starting, running, paused, stopping, stopped, error.
+  // The Home panel and the status bar both show it from here, so they can't disagree.
+  setState(s, why) {
+    const known = ["stopped", "starting", "running", "paused", "stopping", "error"];
+    if (!known.includes(s)) s = "stopped";
+    app.state = s; app.why = s === "error" ? String(why || "The macro stopped on an error.") : "";
+    timer(s === "starting" ? "stopped" : s === "stopping" || s === "error" ? "stopped" : s);
+    const names = { stopped: "Stopped", starting: "Starting…", running: "Running", paused: "Paused", stopping: "Stopping…", error: "Error" };
     const hk = cfg ? cfg.hotkeys : { start: "F1", pause: "F2", stop: "F3" };
-    $id("dot").className = "dot " + s;
-    $id("hero-dot").className = "dot " + s;
-    $id("state-text").textContent = names[s] || s;
-    $id("hero-title").textContent = names[s] || s;
-    $id("hero-sub").textContent = s === "running" ? `Running. ${hk.pause} pauses, ${hk.stop} stops.` : s === "paused" ? `Paused. Press ${hk.pause} or Resume to continue.` : `Press Start or ${hk.start} with Bee Swarm open.`;
-    const hb = $id("hero-start");
-    hb.textContent = s === "running" ? "Pause" : s === "paused" ? "Resume" : "Start";
-    hb.onclick = () => api() && (s === "stopped" ? api().Start() : api().Pause());
-    $id("hero-stop").hidden = s === "stopped";
-    $id("b-pause").disabled = s === "stopped";
-    $id("b-stop").disabled = s === "stopped";
-    $id("b-start").disabled = s === "running";
+    for (const id of ["dot", "hero-dot"]) $id(id).className = "dot " + s;
+    $id("st-ic").className = "st-ic " + s;
+    $id("state-text").textContent = names[s];
+    $id("state-text").title = s === "error" ? app.why : "";
+    $id("hero-title").textContent = names[s];
+    const sub = {
+      running: `Running. ${hk.pause} pauses, ${hk.stop} stops.`,
+      paused: `Paused. Press ${hk.pause} or Resume to continue.`,
+      starting: "Finding Roblox and getting ready…",
+      stopping: "Letting go of keys and saving your honey…",
+      error: app.why,
+      stopped: `Press Start or ${hk.start} with Bee Swarm open.`,
+    }[s];
+    const hs = $id("hero-sub"); hs.textContent = sub; hs.classList.toggle("err", s === "error");
+    $id("status-panel") && $id("status-panel").classList.toggle("is-error", s === "error");
+    const hb = $id("hero-start"), stop = $id("hero-stop");
+    hb.textContent = s === "running" ? "Pause" : s === "paused" ? "Resume" : s === "error" ? "Start again" : "Start";
+    hb.disabled = s === "starting" || s === "stopping";
+    hb.onclick = () => api() && (s === "running" || s === "paused" ? api().Pause() : api().Start());
+    stop.hidden = s === "stopped";
+    stop.textContent = s === "error" ? "Dismiss" : "Stop";
+    stop.disabled = s === "stopping";
+    const idle = s === "stopped" || s === "error";
+    $id("b-pause").disabled = !(s === "running" || s === "paused");
+    $id("b-stop").disabled = idle || s === "stopping";
+    $id("b-start").disabled = !(idle || s === "paused");
     $id("b-start").querySelector("span").textContent = s === "paused" ? "Resume" : "Start";
     $id("b-pause").querySelector("span").textContent = s === "paused" ? "Resume" : "Pause";
+    document.dispatchEvent(new CustomEvent("lune-state", { detail: { state: s, why: app.why } }));
   },
 };
 window.arc = app;
@@ -381,6 +402,7 @@ function summary() {
   $id("st-mode").textContent = s ? (s.pattern === "default" ? (d ? d.pattern : "Field default") : s.pattern) + " pattern" : "—";
   const q = Object.entries(cfg.quests).filter(([, v]) => v === true).map(([k]) => k[0].toUpperCase() + k.slice(1));
   $id("st-quests").textContent = q.length ? q.join(", ") : "Off";
+  document.dispatchEvent(new CustomEvent("lune-config"));
 }
 
 // ---------- navigation ----------
@@ -468,7 +490,7 @@ async function flushAll() {
   const jobs = [saveNow()];
   if (window.LuneHive && window.LuneHive.flush) jobs.push(window.LuneHive.flush());
   if (window.LuneGear && window.LuneGear.flush) jobs.push(window.LuneGear.flush());
-  for (const m of [window.LuneKill, window.LuneCollect, window.LuneProgress]) if (m && m.flush) jobs.push(m.flush());
+  for (const m of [window.LuneKill, window.LuneCollect, window.LuneProgress, window.LuneHome]) if (m && m.flush) jobs.push(m.flush());
   await Promise.allSettled(jobs);
 }
 window.LuneApp.flushAll = flushAll;
@@ -490,10 +512,12 @@ async function init() {
     const info = await a.UIReady();
     $id("ver").textContent = "v" + info.version;
     if (info.honey) setHoney(info.honey); // the honey saved when Lune last closed
+    if (window.LuneHome) await window.LuneHome.init();
     if (info.name) { document.title = info.name; document.querySelectorAll(".appname").forEach((e) => (e.textContent = info.name)); }
     if (!info.ocr) app.log("warn", new Date().toTimeString().slice(0, 8), "Windows OCR isn't available, so honey and quest reading are off.");
   } else { // plain browser preview: empty defaults, nothing fake
     cfg = previewConfig();
+    setTimeout(() => window.LuneHome && window.LuneHome.init(), 0);
     fields = ["Sunflower", "Dandelion", "Mushroom", "Blue Flower", "Clover", "Strawberry", "Spider", "Bamboo", "Pineapple", "Stump", "Cactus", "Pumpkin", "Pine Tree", "Rose", "Mountain Top", "Pepper", "Coconut"];
     gatherInfo = { patterns: ["Auryn", "CornerXSnake", "Diamonds", "Fork", "Lines", "Slimline", "Snake", "Squares", "Stationary", "SuperCat", "XSnake", "e_lol"], defaults: {} };
   }
@@ -553,7 +577,8 @@ async function init() {
   }));
   if (window.runtime) {
     window.runtime.EventsOn("log", (kind, time, text) => app.log(kind, time, text));
-    window.runtime.EventsOn("state", (s) => app.setState(s));
+    window.runtime.EventsOn("state", (s, why) => app.setState(s, why));
+    window.runtime.EventsOn("field", (f, why) => document.dispatchEvent(new CustomEvent("lune-field", { detail: { field: f, why } })));
     window.runtime.EventsOn("honey", (h) => setHoney(h));
     $id("m-hrefresh").onclick = async (e) => {
       const b = e.currentTarget; b.disabled = true;

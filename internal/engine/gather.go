@@ -1047,6 +1047,7 @@ func (e *Engine) gatherLoop(ctx context.Context, cfg config.Config) error {
 			continue
 		}
 		p := planFor(slot, cfg)
+		e.OnField(p.field, why)
 		if why != "" {
 			e.Log("info", fmt.Sprintf("Gathering in %s for the %s", p.field, why))
 		}
@@ -1056,6 +1057,7 @@ func (e *Engine) gatherLoop(ctx context.Context, cfg config.Config) error {
 			return err
 		}
 		e.Log("done", fmt.Sprintf("Gathered in %s for %s (%s)", p.field, time.Since(start).Round(time.Second), reason))
+		e.OnField("", "")
 		if err := b.goHome(p.field, p.ret); err != nil {
 			return err
 		}

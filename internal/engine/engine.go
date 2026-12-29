@@ -28,18 +28,28 @@ var ErrStopped = errors.New("stopped")
 
 type State string
 
+// The macro's states. Starting: Start was pressed and Lune is finding Roblox. Stopping: Stop was
+// pressed and the run is letting go (keys, the last honey reading). Error: the last run ended on
+// an error (LastError says which) and nothing is running.
 const (
-	Stopped State = "stopped"
-	Running State = "running"
-	Paused  State = "paused"
+	Stopped  State = "stopped"
+	Starting State = "starting"
+	Running  State = "running"
+	Paused   State = "paused"
+	Stopping State = "stopping"
+	Error    State = "error"
 )
+
+// Idle: nothing is running (stopped, or stopped on an error).
+func (s State) Idle() bool { return s == Stopped || s == Error }
 
 type Engine struct {
 	GetConfig func() config.Config
 	Log       func(kind, text string)
-	OnState   func(State)
+	OnState   func(State, string) // the state, and the error message when it's Error
 	OnHoney   func(HoneyInfo)
 	OnQuests  func([]quests.Quest)
+	OnField   func(field, why string) // the field the run is working in ("" between trips or when stopped)
 
 	mu      sync.Mutex
 	state   State
@@ -60,6 +70,7 @@ type Engine struct {
 	questNow   []quests.Quest // last quest read, for the Quests page
 	idle       atomic.Bool    // waiting on purpose (nothing to do), so the stuck check doesn't count it
 	runDone    chan struct{}  // closed when the last run has fully finished
+	lastErr    string         // why the last run ended on an error
 
 	honey honeyTrack // the dashboard's honey (kept after a stop)
 
@@ -72,7 +83,7 @@ type Engine struct {
 func New(get func() config.Config, log func(kind, text string)) *Engine {
 	r := make(chan struct{})
 	close(r)
-	return &Engine{GetConfig: get, Log: log, OnState: func(State) {}, OnHoney: func(HoneyInfo) {}, OnQuests: func([]quests.Quest) {}, state: Stopped, resume: r}
+	return &Engine{GetConfig: get, Log: log, OnState: func(State, string) {}, OnHoney: func(HoneyInfo) {}, OnQuests: func([]quests.Quest) {}, OnField: func(string, string) {}, state: Stopped, resume: r}
 }
 
 func (e *Engine) State() State { e.mu.Lock(); defer e.mu.Unlock(); return e.state }
@@ -84,8 +95,15 @@ func (e *Engine) resumeCount() int { e.mu.Lock(); defer e.mu.Unlock(); return e.
 // setState is called with e.mu held; OnState only emits an event, so calling it here keeps events in order.
 func (e *Engine) setState(s State) {
 	e.state = s
-	e.OnState(s)
-	e.honey.setState(string(s)) // paused / stopped: the rate shows 0 and starts fresh on resume
+	if s != Error {
+		e.lastErr = ""
+	}
+	e.OnState(s, e.lastErr)
+	hs := "stopped" // honey tracking only knows running / paused / stopped
+	if s == Running || s == Paused {
+		hs = string(s)
+	}
+	e.honey.setState(hs) // paused / stopped: the rate shows 0 and starts fresh on resume
 	e.OnHoney(e.honey.info())
 }
 
@@ -97,7 +115,7 @@ func (e *Engine) Start() {
 		e.mu.Unlock()
 		e.Pause()
 		return
-	case Running:
+	case Running, Starting:
 		e.mu.Unlock()
 		return
 	}
@@ -106,7 +124,7 @@ func (e *Engine) Start() {
 	close(r)
 	e.resume = r
 	e.honey.begin() // a new session: session honey and the rate start over
-	e.setState(Running)
+	e.setState(Starting)
 	ctx := e.ctx
 	// only one run at a time: a new run waits for the previous one (stopped, but maybe still
 	// letting go of keys or finishing a screenshot) to end, so two never share the engine
@@ -122,7 +140,12 @@ func (e *Engine) Start() {
 				e.Log("warn", "The last run took a long time to stop. Starting anyway.")
 			}
 		}
-		if ctx.Err() != nil {
+		if ctx.Err() != nil { // stopped while waiting for the last run
+			e.mu.Lock()
+			if e.ctx == ctx && e.state == Stopping {
+				e.setState(Stopped)
+			}
+			e.mu.Unlock()
 			return
 		}
 		e.run(ctx)
@@ -150,7 +173,11 @@ func (e *Engine) Pause() {
 func (e *Engine) Stop() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.state == Stopped {
+	switch e.state {
+	case Stopped, Stopping:
+		return
+	case Error: // acknowledging the error
+		e.setState(Stopped)
 		return
 	}
 	if e.cancel != nil {
@@ -162,9 +189,12 @@ func (e *Engine) Stop() {
 		close(e.resume)
 	}
 	win.ReleaseAll()
-	e.setState(Stopped)
-	e.Log("info", "Stopped")
+	e.setState(Stopping) // the run sets Stopped once it has let go
+	e.Log("info", "Stopping")
 }
+
+// LastError is why the last run ended on an error ("" if it didn't).
+func (e *Engine) LastError() string { e.mu.Lock(); defer e.mu.Unlock(); return e.lastErr }
 
 // Check returns ErrStopped when stopped and blocks while paused. Call it often.
 func (e *Engine) Check(ctx context.Context) error {
@@ -352,28 +382,45 @@ func topOffset(r win.Rect) int {
 }
 
 func (e *Engine) run(ctx context.Context) {
+	failed := ""
 	defer func() {
 		if r := recover(); r != nil {
 			e.Log("error", fmt.Sprintf("Crashed: %v\n%s", r, debug.Stack()))
+			failed = fmt.Sprintf("Lune hit a bug: %v", r)
 		}
 		win.ReleaseAll()
+		e.OnField("", "")
 		if win.IsWindow(e.Hwnd) { // the dashboard keeps the honey you had when the macro stopped
 			e.noteHoney(e.ReadHoney())
 		}
 		e.mu.Lock()
-		if e.state != Stopped && e.ctx == ctx { // a newer run owns the state now
-			e.setState(Stopped)
+		if e.ctx == ctx && !e.state.Idle() { // a newer run owns the state otherwise
+			if failed != "" && e.state != Stopping {
+				e.lastErr = failed
+				e.setState(Error)
+			} else {
+				e.setState(Stopped)
+				if failed == "" {
+					e.Log("info", "Stopped")
+				}
+			}
 		}
 		e.mu.Unlock()
 	}()
 	cfg := e.GetConfig()
 	e.Log("info", "Starting Lune...")
 	if !e.Attach() {
-		e.Log("error", "Roblox isn't open. Open Bee Swarm Simulator and press Start again.")
+		failed = "Roblox isn't open. Open Bee Swarm Simulator and press Start again."
+		e.Log("error", failed)
 		return
 	}
 	e.Log("info", fmt.Sprintf("Found Roblox (%dx%d)", e.Rect.W, e.Rect.H))
 	e.startedAt = time.Now()
+	e.mu.Lock()
+	if e.ctx == ctx && e.state == Starting {
+		e.setState(Running)
+	}
+	e.mu.Unlock()
 	e.honeyStart = e.noteHoney(e.ReadHoney())
 	msg := ""
 	if e.honeyStart > 0 {
@@ -383,6 +430,7 @@ func (e *Engine) run(ctx context.Context) {
 	webhook.Send(hookTarget(cfg), "Macro started", msg, "info", nil, "")
 	if err := e.routine(ctx, cfg); err != nil && !errors.Is(err, ErrStopped) {
 		e.Log("error", err.Error())
+		failed = err.Error()
 	}
 }
 
@@ -514,7 +562,7 @@ func (e *Engine) RestoreHoney(i HoneyInfo) { e.honey.restore(i) }
 // RefreshHoney reads the honey counter once while the macro is stopped (the dashboard's refresh
 // button). It doesn't bring Roblox to the front.
 func (e *Engine) RefreshHoney() (HoneyInfo, bool) {
-	if e.State() != Stopped {
+	if !e.State().Idle() {
 		return e.honey.info(), true // the live reader is already on it
 	}
 	h := win.FindRoblox()

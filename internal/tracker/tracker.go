@@ -10,7 +10,7 @@ import (
 )
 
 // Names that may be stored (one file each).
-var Names = map[string]bool{"kill": true, "collect": true, "progress": true}
+var Names = map[string]bool{"kill": true, "collect": true, "progress": true, "home": true, "notifications": true}
 
 type Store struct{ Dir string }
 

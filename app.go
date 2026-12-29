@@ -59,7 +59,7 @@ func NewApp() *App {
 		a.Log("error", warn)
 	}
 	a.eng = engine.New(a.config, a.Log)
-	a.eng.OnState = func(s engine.State) { a.emit("state", string(s)) }
+	a.eng.OnState = func(s engine.State, why string) { a.emit("state", string(s), why) }
 	if h, ok := engine.LoadHoney(honeyPath()); ok {
 		a.eng.RestoreHoney(h)
 	}
@@ -68,6 +68,7 @@ func NewApp() *App {
 		a.saveHoney(h, h.State == "stopped") // right away on a stop, every 15 s while tracking
 	}
 	a.eng.OnQuests = func(q []quests.Quest) { a.emit("quests", q) }
+	a.eng.OnField = func(f, why string) { a.emit("field", f, why) }
 	return a
 }
 
@@ -173,7 +174,7 @@ func (a *App) UIReady() Info {
 	for _, l := range p {
 		a.emit("log", l[0], l[1], l[2])
 	}
-	a.emit("state", string(a.eng.State()))
+	a.emit("state", string(a.eng.State()), a.eng.LastError())
 	return Info{Name: AppName, Version: Version, OCR: ocr.Available(), Honey: a.eng.Honey()}
 }
 
@@ -656,7 +657,7 @@ func (a *App) GetQuests() []quests.Quest {
 
 // ToolCheckQuests reads the quest log once and logs every goal (Tools → Check quests).
 func (a *App) ToolCheckQuests() {
-	if a.eng.State() != engine.Stopped {
+	if !a.eng.State().Idle() {
 		a.Log("warn", "Stop the macro first.")
 		return
 	}
