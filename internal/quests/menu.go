@@ -22,7 +22,7 @@ type MenuQuest struct {
 var (
 	reProgress = regexp.MustCompile(`(?i)(\d[\d,. ]*\d|\d)\s*/\s*(\d[\d,. ]*\d|\d)|\(\s*(\d+(?:[.,]\d+)?)\s*%\s*\)|\bcomplete\s*!?`)
 	reNoise    = regexp.MustCompile(`[×✓☑✔☐□■]`)
-	reBoxEnd   = regexp.MustCompile(`\s+[0oO@vVxX✓]$`)                       // a pin box read as a letter
+	reBoxEnd   = regexp.MustCompile(`\s+[0oO@vVxX✓]$`)                             // a pin box read as a letter
 	rePossess  = regexp.MustCompile(`(?i)^[a-z]+ (bear|bee|bug|cub|mole)['’]?s\b`) // "Panda Bear's ...", any giver
 	goalVerbs  = []string{"collect", "pop", "defeat", "earn", "use", "craft", "feed", "make", "plant", "kill", "gather",
 		"grab", "complete", "convert", "hit", "hatch", "talk", "claim", "buy", "visit", "score", "destroy", "get",

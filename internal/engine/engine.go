@@ -60,6 +60,8 @@ type Engine struct {
 	questNow   []quests.Quest // last quest read, for the Quests page
 	idle       atomic.Bool    // waiting on purpose (nothing to do), so the stuck check doesn't count it
 	runDone    chan struct{}  // closed when the last run has fully finished
+
+	honey honeyTrack // the dashboard's honey (kept after a stop)
 }
 
 func New(get func() config.Config, log func(kind, text string)) *Engine {
@@ -245,6 +247,7 @@ func (e *Engine) watchdog(ctx context.Context, cancel context.CancelFunc, stuck 
 			continue
 		}
 		honey, pollen := e.ReadHoney(), e.ReadPollen()
+		e.noteHoney(honey)
 		if honey <= 0 && pollen < 0 {
 			if unread++; unread == 6 {
 				e.Log("warn", "Can't read honey or pollen, so the stuck check is off until they can be read.")
@@ -334,6 +337,9 @@ func (e *Engine) run(ctx context.Context) {
 			e.Log("error", fmt.Sprintf("Crashed: %v\n%s", r, debug.Stack()))
 		}
 		win.ReleaseAll()
+		if win.IsWindow(e.Hwnd) { // the dashboard keeps the honey you had when the macro stopped
+			e.noteHoney(e.ReadHoney())
+		}
 		e.mu.Lock()
 		if e.state != Stopped && e.ctx == ctx { // a newer run owns the state now
 			e.setState(Stopped)
@@ -349,9 +355,10 @@ func (e *Engine) run(ctx context.Context) {
 	e.Log("info", fmt.Sprintf("Found Roblox (%dx%d)", e.Rect.W, e.Rect.H))
 	e.startedAt = time.Now()
 	e.honeyStart = e.ReadHoney()
+	e.honey.reset(e.honeyStart, e.startedAt)
 	msg := ""
 	if e.honeyStart > 0 {
-		e.OnHoney(e.honeyStart, 0)
+		e.noteHoney(e.honeyStart)
 		msg = "Honey: " + Commas(e.honeyStart)
 		e.Log("info", msg)
 	}
@@ -366,6 +373,7 @@ func (e *Engine) routine(ctx context.Context, cfg config.Config) error {
 	rctx, stopReports := context.WithCancel(ctx)
 	defer stopReports()
 	go Safe(e.Log, "honey reports", func() { e.honeyReports(rctx, cfg) })
+	go Safe(e.Log, "honey counter", func() { e.honeyLive(rctx) })
 	e.slotIdx = 0
 	if e.questVisit == nil {
 		e.questVisit = map[quests.Giver]time.Time{}
@@ -403,15 +411,10 @@ func (e *Engine) honeyReports(ctx context.Context, cfg config.Config) {
 		if e.paused() || !win.IsWindow(e.Hwnd) {
 			continue
 		}
-		honey := e.ReadHoney()
+		honey := e.noteHoney(e.ReadHoney())
 		msg := "Honey: couldn't read"
 		if honey > 0 {
 			msg = "Honey: " + Commas(honey)
-			var rate int64
-			if hrs := time.Since(e.startedAt).Hours(); e.honeyStart > 0 && hrs > 0.01 {
-				rate = int64(float64(honey-e.honeyStart) / hrs)
-			}
-			e.OnHoney(honey, rate)
 			if gained := honey - e.honeyStart; e.honeyStart > 0 && gained > 0 {
 				msg += fmt.Sprintf(" (+%s in %.0f min)", Commas(gained), time.Since(e.startedAt).Minutes())
 			}
@@ -452,4 +455,32 @@ func Safe(log func(kind, text string), what string, f func()) {
 		}
 	}()
 	f()
+}
+
+// honeyLive keeps the dashboard's honey and honey per hour current while the macro runs: a read
+// every 10 seconds (not while paused). Stopped, the last number stays on the dashboard.
+func (e *Engine) honeyLive(ctx context.Context) {
+	t := time.NewTicker(10 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if e.paused() || !win.IsWindow(e.Hwnd) {
+			continue
+		}
+		e.noteHoney(e.ReadHoney())
+	}
+}
+
+// noteHoney records a honey reading and updates the dashboard when it changes. It returns the
+// honey on record (0 if none yet).
+func (e *Engine) noteHoney(h int64) int64 {
+	cur, rate, changed := e.honey.note(h, time.Now())
+	if changed {
+		e.OnHoney(cur, rate)
+	}
+	return cur
 }
