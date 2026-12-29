@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -58,6 +59,9 @@ func startCrashLog() {
 		os.Remove(p)
 		return
 	}
+	// anything printed as a last word (log.Fatal in a library, a stray panic message) goes there too
+	os.Stderr = f
+	log.SetOutput(f)
 	logFile("info", fmt.Sprintf("Lune %s started", Version))
 	go func() { // empty crash files from clean runs are removed next start
 		time.Sleep(5 * time.Second)
@@ -72,3 +76,15 @@ func startCrashLog() {
 		}
 	}()
 }
+
+// wailsLog sends the window framework's own warnings and errors (a WebView2 failure, for one) to
+// lune.log, so a window that disappears leaves a reason behind.
+type wailsLog struct{}
+
+func (wailsLog) Print(string)     {}
+func (wailsLog) Trace(string)     {}
+func (wailsLog) Debug(string)     {}
+func (wailsLog) Info(string)      {}
+func (wailsLog) Warning(m string) { logFile("warn", "window: "+m) }
+func (wailsLog) Error(m string)   { logFile("error", "window: "+m) }
+func (wailsLog) Fatal(m string)   { logFile("error", "window (fatal): "+m) }

@@ -13,6 +13,7 @@ import (
 	"strconv"
 
 	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/logger"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
@@ -21,7 +22,7 @@ import (
 // Rebrand: change these (plus frontend/icon.png and build/icon.ico).
 const (
 	AppName = "Lune"
-	Version = "0.17.1"
+	Version = "0.17.2"
 )
 
 //go:embed all:frontend
@@ -48,6 +49,8 @@ func main() {
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        app.startup,
 		OnShutdown:       app.shutdown,
+		Logger:           wailsLog{},
+		LogLevel:         logger.WARNING,
 		OnBeforeClose:    app.beforeClose,
 		Bind:             []interface{}{app},
 		Windows:          &windows.Options{Theme: windows.Dark},
