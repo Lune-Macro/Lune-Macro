@@ -137,27 +137,20 @@ func (e *Engine) CheckQuests() {
 	time.Sleep(300 * time.Millisecond)
 	b := &bot{e: e, ctx: context.Background(), cfg: cfg}
 	b.findYOffset()
-	if !b.openQuestLog() {
-		path := saveDebug("questlog-not-open", b.grab(0, 0, e.Rect.W, e.Rect.H))
-		e.Log("warn", "Couldn't open the quest log. Saved what Lune saw to "+path)
-		return
-	}
-	e.Log("info", fmt.Sprintf("Quest log open (OCR: %s)", map[bool]string{true: "on", false: "off"}[ocr.Available()]))
+	lines := b.listLines()
+	e.Log("info", fmt.Sprintf("OCR: %s · Quest Menu open: %v · %d lines of text on the left", map[bool]string{true: "on", false: "off"}[ocr.Available()], menuOpen(lines), len(lines)))
 	path := saveDebug("questlog", b.grab(0, 0, e.Rect.W, e.Rect.H))
-	qs := map[quests.Giver]quests.Quest{}
+	qs := b.readQuests(givers)
 	for _, g := range givers {
-		q := b.readQuest(g)
-		qs[g] = q
-		e.Log("info", q.Summary())
+		q, ok := qs[g]
+		if !ok {
+			e.Log("warn", g.Name()+": couldn't check (not pinned, and the Quest Menu couldn't be read)")
+			continue
+		}
 		for i, gl := range q.Goals {
 			e.Log("info", fmt.Sprintf("  %d. %s → %s %s (%s)", i+1, gl.Text, gl.Kind, gl.Where, gl.State))
 		}
-		if q.Found && len(q.Goals) == 0 {
-			saveDebug("quest-"+string(g), b.grab(0, 0, e.Rect.W, e.Rect.H))
-			e.Log("warn", "  Found "+g.Name()+" but couldn't read the goals. Saved a screenshot.")
-		}
 	}
-	b.closeQuestLog()
 	e.setQuests(qs)
 	slots := []config.Slot{}
 	for _, s := range cfg.Gather.Slots {

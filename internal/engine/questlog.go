@@ -9,6 +9,7 @@ package engine
 import (
 	"fmt"
 	"image"
+	"sort"
 	"strings"
 	"time"
 
@@ -19,35 +20,6 @@ import (
 	"lune/internal/vision"
 	"lune/internal/win"
 )
-
-// Quest log layout in pixels (Natro's QuestBarGapSize / QuestBarSize / QuestBarInset).
-const (
-	qGap   = 10
-	qBar   = 50
-	qInset = 16
-	qWidth = 306
-)
-
-type rgb struct{ r, g, b int }
-
-var (
-	qBorder = rgb{0x96, 0xC3, 0xDE} // border and gaps
-	qTitle  = rgb{0xE5, 0xF0, 0xF7} // title bar
-	qText   = rgb{0x1B, 0x2A, 0x35} // writing
-	qRed    = rgb{0xF4, 0x6C, 0x55} // progress bar of an unfinished goal
-	qGreen  = rgb{0x6E, 0xFF, 0x60}
-)
-
-func near(r, g, b uint8, c rgb, tol int) bool {
-	d := func(x uint8, y int) int {
-		if v := int(x) - y; v < 0 {
-			return -v
-		} else {
-			return v
-		}
-	}
-	return d(r, c.r) <= tol && d(g, c.g) <= tol && d(b, c.b) <= tol
-}
 
 // enabledGivers lists the givers switched on in Macro → Quests.
 func enabledGivers(cfg config.Config) []quests.Giver {
@@ -63,25 +35,35 @@ func enabledGivers(cfg config.Config) []quests.Giver {
 	return out
 }
 
-// questLogOpen: Natro checks the quest log's tab icon under the top bar.
-func (b *bot) questLogOpen() bool {
-	return b.see("questlog", 0, b.offY+72, 350, 80, 2) || b.questPanel()
+// The Quest Menu (BSS, late 2026): the second icon under the top bar opens it on the left of the
+// screen. Each quest is a header ("Polar Bear's Beesmas Feast") with goal bars whose text ends in
+// their progress. Ticked quests stay pinned on the left while the menu is closed. Lune reads both
+// with Windows OCR and quests.ParseMenu: the pinned list first (no clicks), and the full menu only
+// when an enabled giver isn't pinned.
+
+// listLines OCRs the left strip where the menu and the pinned list are, top to bottom.
+func (b *bot) listLines() []string {
+	h := b.e.Rect.H
+	top := b.offY + 100
+	img := b.grab(0, top, 340, max(100, h-top-130)) // stop above the hotbar
+	ls := ocr.Read(img, 2)
+	sort.SliceStable(ls, func(i, j int) bool { return ls[i].Y < ls[j].Y })
+	out := make([]string, 0, len(ls))
+	for _, l := range ls {
+		out = append(out, l.Text)
+	}
+	return out
 }
 
-// questPanel: the quest log's light-blue frame fills the left of the screen.
-func (b *bot) questPanel() bool {
-	img := b.grab(0, b.offY+160, qWidth, 300)
-	n, hit := 0, 0
-	for y := 0; y < img.Bounds().Dy(); y += 3 {
-		for x := 0; x < img.Bounds().Dx(); x += 3 {
-			i := img.PixOffset(x, y)
-			n++
-			if near(img.Pix[i], img.Pix[i+1], img.Pix[i+2], qBorder, 14) || near(img.Pix[i], img.Pix[i+1], img.Pix[i+2], qTitle, 10) {
-				hit++
-			}
+// menuOpen: the menu's title "Quest Menu" is on screen.
+func menuOpen(lines []string) bool {
+	for _, l := range lines {
+		t := strings.ToLower(strings.TrimSpace(l))
+		if strings.Contains(t, "quest menu") || (len(t) <= 14 && quests.Lev(t, "quest menu") <= 2) {
+			return true
 		}
 	}
-	return hit*100 >= n*12
+	return false
 }
 
 func (b *bot) clickMenu(x int) {
@@ -91,40 +73,10 @@ func (b *bot) clickMenu(x int) {
 	b.parkMouse()
 }
 
-// openQuestLog clicks the quest log button (the second icon under the top bar) and checks it
-// opened. It never clicks more than twice: clicking an open log closes it again, so blind
-// retries just toggle it. The view right after the first click is kept for troubleshooting.
-func (b *bot) openQuestLog() bool {
-	if b.questLogOpen() {
-		return true
-	}
-	b.logShot = nil
-	for i := 0; i < 2; i++ {
-		b.clickMenu(85)
-		if err := b.sleep(700 * time.Millisecond); err != nil {
-			return false
-		}
-		if b.questLogOpen() {
-			return true
-		}
-		if i == 0 {
-			b.logShot = b.grab(0, 0, b.e.Rect.W, b.e.Rect.H)
-		}
-	}
-	return false
-}
-
-func (b *bot) closeQuestLog() {
-	if b.questLogOpen() {
-		b.clickMenu(85)
-		_ = b.sleep(400 * time.Millisecond)
-	}
-}
-
-// scrollLog scrolls the quest log (positive = up).
-func (b *bot) scrollLog(notches int, pause time.Duration) {
+// scrollMenu scrolls the open menu (positive = up).
+func (b *bot) scrollMenu(notches int, pause time.Duration) {
 	r := b.e.Rect
-	win.MouseMove(r.X+30, r.Y+b.offY+200)
+	win.MouseMove(r.X+150, r.Y+b.offY+300)
 	step := 1
 	if notches < 0 {
 		step, notches = -1, -notches
@@ -135,204 +87,84 @@ func (b *bot) scrollLog(notches int, pause time.Duration) {
 	}
 }
 
-// logLines OCRs the left strip of the screen where the quest log is.
-func (b *bot) logLines() []ocr.Line {
-	return ocr.Read(b.grab(0, 0, qWidth+4, b.e.Rect.H), 1)
-}
-
-// findAnchor looks for the giver on screen: its name for the named givers, a quest title for
-// Spirit Bear. Returns the line's y, or -1.
-func findAnchor(g quests.Giver, lines []ocr.Line) int {
-	for _, l := range lines {
-		t := strings.ToLower(l.Text)
-		if g == quests.Spirit {
-			if quests.IsSpiritTitle(l.Text) {
-				return int(l.Y)
-			}
-			continue
-		}
-		name := strings.ToLower(g.Name())
-		if strings.Contains(t, name) {
-			return int(l.Y)
-		}
-		words := strings.Fields(t)
-		for i := 0; i+1 < len(words); i++ {
-			if quests.Lev(words[i]+" "+words[i+1], name) <= 2 {
-				return int(l.Y)
-			}
-		}
-	}
-	return -1
-}
-
-// findGap finds the first title-bar gap (a long run of border colour) at or below y.
-func (b *bot) findGap(from int) int {
-	h := b.e.Rect.H
-	if from >= h {
-		return -1
-	}
-	img := b.grab(0, from, qWidth, h-from)
-	for y := 0; y < img.Bounds().Dy(); y++ {
-		run, best := 0, 0
-		for x := 0; x < qWidth; x++ {
-			i := img.PixOffset(x, y)
-			if near(img.Pix[i], img.Pix[i+1], img.Pix[i+2], qBorder, 8) {
-				run++
-				best = max(best, run)
-			} else {
-				run = 0
-			}
-		}
-		if best >= 190 {
-			return from + y
-		}
-	}
-	return -1
-}
-
-// barState reads a goal bar's progress colour (Natro's check, with a little tolerance).
-func (b *bot) barState(barY int) quests.State {
-	r, g, bl := vision.Pixel(b.grab(qInset+10, barY+5, 1, 1), 0, 0)
-	switch {
-	case near(r, g, bl, qRed, 12) || near(r, g, bl, qGreen, 12):
-		return quests.Incomplete
-	case near(r, g, bl, qBorder, 10) || near(r, g, bl, qTitle, 10) || near(r, g, bl, qText, 10):
-		return quests.Unknown
-	}
-	return quests.Complete
-}
-
-// isBar: a goal bar starts with the border colour at its left edge (Natro's questbarinset).
-func (b *bot) isBar(barY int) bool {
-	img := b.grab(0, barY, 8, qBar-qGap)
-	for x := 0; x < 8; x++ {
-		ok := true
-		for y := 0; y < 25; y++ {
-			i := img.PixOffset(x, y)
-			if !near(img.Pix[i], img.Pix[i+1], img.Pix[i+2], qBorder, 8) {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			return true
-		}
-	}
-	return false
-}
-
-// readQuest finds one giver's quest in the log and reads its goals.
-func (b *bot) readQuest(g quests.Giver) quests.Quest {
-	q := quests.Quest{Giver: g, Read: time.Now()}
-	h := b.e.Rect.H
-	b.scrollLog(50, 20*time.Millisecond)
+// readMenu reads the whole open menu, scrolling from the top to the bottom.
+func (b *bot) readMenu() map[quests.Giver]quests.Quest {
+	b.scrollMenu(40, 15*time.Millisecond)
 	_ = b.sleep(400 * time.Millisecond)
-	anchor := -1
-	for step := 0; step < 60 && anchor < 0; step++ {
-		if b.ctx.Err() != nil {
-			return q
+	var all []quests.MenuQuest
+	prev := ""
+	for step := 0; step < 25 && b.ctx.Err() == nil; step++ {
+		lines := b.listLines()
+		all = append(all, quests.ParseMenu(lines)...)
+		joined := strings.Join(lines, "\n")
+		if joined == prev {
+			break // didn't move: the bottom
 		}
-		anchor = findAnchor(g, b.logLines())
-		if anchor >= 0 {
-			break
-		}
-		before := b.grab(5, b.offY+150, 290, min(500, h-b.offY-160))
-		b.scrollLog(-1, 0)
+		prev = joined
+		b.scrollMenu(-4, 30*time.Millisecond)
 		_ = b.sleep(450 * time.Millisecond)
-		if vision.Diff(before, b.grab(5, b.offY+150, 290, min(500, h-b.offY-160)), 4) < 1 {
-			break // bottom of the log
-		}
-	}
-	if anchor < 0 {
-		return q
-	}
-	// keep the quest's goals on screen: if it's low down, scroll a little and find it again
-	for i := 0; i < 3 && anchor > h/2; i++ {
-		b.scrollLog(-1, 0)
-		_ = b.sleep(450 * time.Millisecond)
-		if a := findAnchor(g, b.logLines()); a >= 0 {
-			anchor = a
-		}
 	}
 	b.parkMouse()
-	q.Found = true
-
-	// the title bar sits on top of a gap; for named givers the name is ~150px above it (Natro)
-	gap := -1
-	if g != quests.Spirit {
-		gap = b.findGap(anchor + 150)
-	}
-	if gap < 0 {
-		gap = b.findGap(anchor + 8)
-	}
-	if gap < 0 {
-		return q
-	}
-	if table := g.Table(); table != nil {
-		title := ocr.Text(b.grab(0, max(0, gap-34), qWidth, 34), 2)
-		q.Name = quests.MatchName(g, title)
-		if q.Name == "" { // the name can also be read from the lines near the anchor
-			q.Name = quests.MatchName(g, ocr.Text(b.grab(0, anchor, qWidth, max(10, gap-anchor)), 1))
-		}
-		if q.Name != "" {
-			q.Goals = quests.GoalsFromTable(table[q.Name])
-			for i := range q.Goals {
-				barY := gap + qGap + i*qBar
-				if barY+qBar > h {
-					break
-				}
-				q.Goals[i].State = b.barState(barY)
-			}
-			return q
-		}
-	}
-	// read each bar's text (Spirit, Brown, Honey, or a quest Lune doesn't know by name)
-	for i := 0; i < 16; i++ {
-		barY := gap + qGap + i*qBar
-		if barY+qBar > h || !b.isBar(barY) {
-			break
-		}
-		text := strings.Join(strings.Fields(ocr.Text(b.grab(0, barY, qWidth-2, qBar-qGap), 2)), " ")
-		kind, where := quests.Classify(text)
-		if g == quests.Honey {
-			kind, where = quests.Manual, ""
-		}
-		if text == "" {
-			text = fmt.Sprintf("Goal %d", i+1)
-		}
-		q.Goals = append(q.Goals, quests.Goal{Text: text, Kind: kind, Where: where, State: b.barState(barY)})
-	}
-	if g == quests.Spirit {
-		q.Name = fmt.Sprintf("%d goals", len(q.Goals))
-	}
-	return q
+	return quests.MenuToQuests(all)
 }
 
-// readQuests reads every enabled giver's quest.
+// readQuests reads every enabled giver's quest. A giver missing from the result means Lune isn't
+// sure (the menu couldn't be read); Found=false means the menu was read and has no quest from them.
 func (b *bot) readQuests(givers []quests.Giver) map[quests.Giver]quests.Quest {
 	out := map[quests.Giver]quests.Quest{}
 	if !ocr.Available() {
 		b.e.Log("warn", "Windows OCR isn't available, so Lune can't read quests.")
 		return out
 	}
-	if !b.openQuestLog() {
-		shot := b.logShot
-		if shot == nil {
-			shot = b.grab(0, 0, b.e.Rect.W, b.e.Rect.H)
+	lines := b.listLines()
+	open := menuOpen(lines)
+	got := quests.MenuToQuests(quests.ParseMenu(lines))
+	missing := 0
+	for _, g := range givers {
+		if _, ok := got[g]; !ok {
+			missing++
 		}
-		path := saveDebug("questlog-not-open", shot)
-		b.e.Log("warn", "Couldn't tell if the quest log opened, so quests are skipped and your gather fields are used. Saved the view right after clicking the quest button to "+path)
-		return out
+	}
+	sure := false
+	if missing > 0 { // something isn't pinned: read the full menu
+		opened := false
+		if !open {
+			b.clickMenu(85)
+			_ = b.sleep(700 * time.Millisecond)
+			b.logShot = b.grab(0, 0, b.e.Rect.W, b.e.Rect.H)
+			open, opened = menuOpen(b.listLines()), true
+		}
+		if open {
+			for g, q := range b.readMenu() {
+				if old, ok := got[g]; !ok || len(q.Goals) > len(old.Goals) {
+					got[g] = q
+				}
+			}
+			sure = true
+			if opened {
+				b.clickMenu(85)
+				_ = b.sleep(500 * time.Millisecond)
+				if menuOpen(b.listLines()) { // still open: the first click missed
+					b.clickMenu(85)
+					_ = b.sleep(500 * time.Millisecond)
+				}
+			}
+		} else {
+			path := saveDebug("questmenu-not-open", b.logShot)
+			b.e.Log("warn", "Couldn't open the Quest Menu (no \"Quest Menu\" title after clicking its button), so only pinned quests are used. Saved the view to "+path)
+		}
 	}
 	for _, g := range givers {
-		if b.ctx.Err() != nil {
-			break
+		if q, ok := got[g]; ok {
+			q.Read = time.Now()
+			out[g] = q
+		} else if sure {
+			out[g] = quests.Quest{Giver: g, Read: time.Now()}
+		} else {
+			continue
 		}
-		q := b.readQuest(g)
-		out[g] = q
-		b.e.Log("info", q.Summary())
+		b.e.Log("info", out[g].Summary())
 	}
-	b.closeQuestLog()
 	return out
 }
 

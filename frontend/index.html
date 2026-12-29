@@ -27,7 +27,7 @@
     </nav>
     <span class="rail-sep"></span>
     <a class="rail-foot" href="https://discord.gg/P6Z3xewhE6" target="_blank" title="Discord"><svg viewBox="0 0 24 24"><path d="M8 17c-2 0-4-1-5-2 0-4 1-8 3-10 1-.5 2-1 3-1l1 1.5h4L15 4c1 0 2 .5 3 1 2 2 3 6 3 10-1 1-3 2-5 2l-1-2"/><circle cx="9" cy="11.5" r="1.2"/><circle cx="15" cy="11.5" r="1.2"/></svg></a>
-    <span class="ver" id="ver">v0.12.7</span>
+    <span class="ver" id="ver">v0.13.0</span>
   </aside>
 
   <div class="main">
@@ -185,7 +185,7 @@
           <div class="row"><div class="grow"><b>Test movement</b><span>Walks forward, then back</span></div><button class="btn" data-tool="tool_test_keys">Run</button></div>
           <div class="row"><div class="grow"><b>Save screenshot</b><span>Saves to your Pictures folder</span></div><button class="btn" data-tool="tool_screenshot">Run</button></div>
           <div class="row"><div class="grow"><b>Check what Lune sees</b><span>Stand at your hive, then run this. Logs every check the macro uses and saves a screenshot for troubleshooting.</span></div><button class="btn" data-tool="tool_check_view">Run</button></div>
-          <div class="row"><div class="grow"><b>Check quests</b><span>Opens your quest log, reads every quest giver that's on in Macro → Quests and logs each goal and what Lune will do with it. Doesn't walk anywhere.</span></div><button class="btn" data-tool="tool_check_quests">Run</button></div>
+          <div class="row"><div class="grow"><b>Check quests</b><span>Reads your pinned quests (and the Quest Menu if a giver isn't pinned) for every giver that's on in Macro → Quests, and logs each goal and what Lune will do with it. Doesn't walk anywhere.</span></div><button class="btn" data-tool="tool_check_quests">Run</button></div>
         </div>
       </section>
       <!-- ===== Macro ===== -->
@@ -209,7 +209,7 @@
         </div>
       </section>
       <section class="page" data-tab="macro" data-sub="quests" data-label="Quests" data-ic="bookmark">
-        <div class="card note"><b>New: quests.</b> Between gather trips Lune reads your quest log, walks to givers to hand in and pick up quests, and gathers in the fields your quests need. It does the pollen and goo goals; kills, items, tokens and the rest are listed below for you. Needs Windows' built-in text reader. Try <a href="#" data-go="overview/tools">Home → Tools → Check quests</a> first.</div>
+        <div class="card note"><b>New: quests.</b> Between gather trips Lune reads your quests, walks to givers to hand in and pick up quests, and gathers in the fields your quests need. It does the pollen and goo goals; kills, items, tokens and the rest are listed below for you. Needs Windows' built-in text reader. Tip: tick your quests in BSS's Quest Menu so they stay pinned on the left; Lune reads pinned quests without clicking anything. Try <a href="#" data-go="overview/tools">Home → Tools → Check quests</a> first.</div>
         <div class="label">Quest givers</div>
         <div class="list">
           <div class="row"><div class="grow"><b>Spirit Bear</b><span>Pollen and goo goals, by field or colour</span></div><label class="tg"><input type="checkbox" data-path="quests.spirit"><span></span></label></div>
