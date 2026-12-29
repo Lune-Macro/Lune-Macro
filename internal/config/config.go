@@ -34,6 +34,7 @@ type Slot struct {
 	InvertLR      string `json:"invert_lr"`      // default | on | off
 	Return        string `json:"return"`         // default (use the gather setting) | walk | reset
 	ShiftLock     string `json:"shift_lock"`     // default | on | off: gather with Roblox's Shift Lock on
+	DigiStops     bool   `json:"digi_stops"`     // patterns that support it (Kettle) pause over Digital Bee tokens
 }
 
 // PatternExists says whether a gather pattern name is known. The patterns package replaces it so

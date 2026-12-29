@@ -176,11 +176,15 @@ type GatherInfo struct {
 	Patterns []string                      `json:"patterns"` // built-in
 	Custom   []string                      `json:"custom"`   // the user's own, from the patterns folder
 	Defaults map[string]natro.FieldDefault `json:"defaults"`
+	Digi     []string                      `json:"digi"` // patterns with a Digi stops option
 }
 
 func (a *App) GetGatherInfo() GatherInfo {
-	gi := GatherInfo{Patterns: []string{}, Custom: []string{}, Defaults: map[string]natro.FieldDefault{}}
+	gi := GatherInfo{Patterns: []string{}, Custom: []string{}, Defaults: map[string]natro.FieldDefault{}, Digi: []string{}}
 	for _, p := range patterns.List() {
+		if patterns.HasDigiStops(p.Name) {
+			gi.Digi = append(gi.Digi, p.Name)
+		}
 		if p.Custom {
 			gi.Custom = append(gi.Custom, p.Name)
 		} else {

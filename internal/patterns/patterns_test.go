@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"lune/internal/ahk"
 	"lune/internal/natro"
 )
 
@@ -64,5 +65,44 @@ func TestWantsShiftLock(t *testing.T) {
 	}
 	if WantsShiftLock("Plain") || WantsShiftLock("Snake") || WantsShiftLock("nope") {
 		t.Error("only patterns with an @Settings header asking for it")
+	}
+}
+
+type recHost struct{ sends []string }
+
+func (r *recHost) Send(s string) error                               { r.sends = append(r.sends, s); return nil }
+func (r *recHost) Walk(float64) error                                { return nil }
+func (r *recHost) Sleep(float64) error                               { return nil }
+func (r *recHost) SetKeyDelay(float64)                               {}
+func (r *recHost) Call(string, []ahk.Value) (ahk.Value, bool, error) { return nil, false, nil }
+
+// Lune's Kettle: digi stops off makes no extra zoom-outs; on makes the original's 4 stops (2 per loop
+// pair: diamond-mask and corner stops on loop 1, honey-bee and last stop on loop 2).
+func TestKettleDigiStops(t *testing.T) {
+	src, err := os.ReadFile("testdata/Kettle.ahk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := ahk.Parse(string(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func(on float64) int {
+		h := &recHost{}
+		vars := map[string]ahk.Value{"FwdKey": "w", "LeftKey": "a", "BackKey": "s", "RightKey": "d", "RotLeft": ",", "RotRight": ".",
+			"RotUp": "pgup", "RotDown": "pgdn", "ZoomOut": "o", "ZoomIn": "i", "digistops": on}
+		if err := ahk.NewRunner(h, vars).Run(s); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, x := range h.sends {
+			if x == "{o 5}" {
+				n++
+			}
+		}
+		return n
+	}
+	if off, on := count(0), count(1); off != 0 || on != 4 {
+		t.Fatalf("zoom-out stops: off=%d on=%d, want 0 and 4", off, on)
 	}
 }

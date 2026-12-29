@@ -312,7 +312,7 @@ func (b *bot) scriptVars(extra map[string]ahk.Value) map[string]ahk.Value {
 		"SC_Space": kSpace, "SC_LShift": kLShift, "SC_1": k1,
 		"TCFBKey": kFwd, "AFCFBKey": kBack, "TCLRKey": kLeft, "AFCLRKey": kRight,
 		"MoveMethod": travel, "HiveSlot": float64(b.cfg.Settings.HiveSlot), "HiveBees": float64(b.cfg.Gather.HiveBees),
-		"size": 1.0, "reps": 1.0, "facingcorner": 0.0,
+		"size": 1.0, "reps": 1.0, "facingcorner": 0.0, "digistops": 0.0,
 	}
 	for k, x := range extra {
 		v[k] = x
@@ -880,7 +880,8 @@ func (b *bot) gather(p gatherPlan) (string, error) {
 			return "", err
 		}
 	}
-	vars := map[string]ahk.Value{"size": p.size, "reps": p.reps, "facingcorner": map[bool]float64{true: 1, false: 0}[facingCorner(p)]}
+	b2f := map[bool]float64{true: 1, false: 0}
+	vars := map[string]ahk.Value{"size": p.size, "reps": p.reps, "facingcorner": b2f[facingCorner(p)], "digistops": b2f[p.digiStops]}
 	if p.invertFB {
 		vars["TCFBKey"], vars["AFCFBKey"] = kBack, kFwd
 	}

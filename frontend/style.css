@@ -188,3 +188,6 @@ body.w-tiny #tabs{padding:0 6px}
 .q-st.todo{background:var(--accent-soft);color:var(--accent)}
 .q-who{flex:none;font-size:calc(11px * var(--fs));color:var(--dim)}
 .lbl-note{text-transform:none;letter-spacing:0;font-weight:400;color:var(--dim)}
+
+.slot-chk .chk-row{display:flex;align-items:center;gap:6px;height:30px;color:var(--muted);font-size:calc(12px * var(--fs))}
+.slot-chk input{margin:0;accent-color:var(--accent)}

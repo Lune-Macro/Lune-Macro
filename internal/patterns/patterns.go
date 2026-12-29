@@ -31,6 +31,15 @@ func init() { config.PatternExists = Exists }
 
 var shiftRe = regexp.MustCompile(`"PatternShift"\s*:\s*1\b`)
 
+var digiRe = regexp.MustCompile(`(?i)\bdigistops\b`)
+
+// HasDigiStops reports whether a pattern reads Lune's digistops option (stop over Digital Bee
+// tokens), so the slot's Digi stops switch is worth showing.
+func HasDigiStops(name string) bool {
+	src, err := Get(name)
+	return err == nil && digiRe.MatchString(src)
+}
+
 // WantsShiftLock reports whether a pattern's header asks to be gathered with Shift Lock on
 // ("PatternShift":1 in its @Settings line, as Kettle does).
 func WantsShiftLock(name string) bool {
@@ -138,7 +147,7 @@ func Check(src string) error {
 		"RotLeft": "sc033", "RotRight": "sc034", "RotUp": "sc149", "RotDown": "sc151",
 		"ZoomIn": "sc017", "ZoomOut": "sc018", "SC_E": "sc012", "SC_Space": "sc039", "SC_LShift": "sc02a",
 		"TCFBKey": "sc011", "AFCFBKey": "sc01f", "TCLRKey": "sc01e", "AFCLRKey": "sc020",
-		"size": 1.0, "reps": 3.0, "facingcorner": 0.0, "MoveMethod": "Walk", "HiveSlot": 1.0, "HiveBees": 50.0,
+		"size": 1.0, "reps": 3.0, "facingcorner": 0.0, "MoveMethod": "Walk", "HiveSlot": 1.0, "HiveBees": 50.0, "digistops": 0.0,
 	}
 	done := make(chan error, 1)
 	go func() { done <- ahk.NewRunner(h, vars).Run(s) }()

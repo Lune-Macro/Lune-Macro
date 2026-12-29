@@ -32,6 +32,7 @@ type gatherPlan struct {
 	until                             int
 	invertFB, invertLR                bool
 	shiftLock                         bool   // gather with Shift Lock on (Natro's "Gather w/Shift-Lock")
+	digiStops                         bool   // passed to the pattern as digistops
 	ret                               string // walk | reset
 }
 
@@ -83,6 +84,7 @@ func planFor(s config.Slot, cfg config.Config) gatherPlan {
 	if s.ShiftLock == "on" || s.ShiftLock == "off" {
 		p.shiftLock = s.ShiftLock == "on"
 	}
+	p.digiStops = s.DigiStops
 	p.ret = cfg.Gather.Return
 	if s.Return == "walk" || s.Return == "reset" {
 		p.ret = s.Return
