@@ -8,7 +8,7 @@
 .hsec[hidden]{display:none}
 .hsec-h{display:flex;align-items:center;gap:6px;min-height:28px;margin:4px 0 4px;flex-wrap:wrap}
 .hs-title{font-size:calc(11px * var(--fs));font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
-.hsec-h:hover .hs-more{width:24px;height:24px;opacity:.6}
+.hs-more{width:24px;height:24px;opacity:.6}
 .hsec-h:hover .hs-more,.hs-more:focus-visible{opacity:1}
 .hsec-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .hsec-tools .pf-quick{font-size:calc(11.5px * var(--fs));color:var(--dim);display:flex;align-items:center;gap:6px}

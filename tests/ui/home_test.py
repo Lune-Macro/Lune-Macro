@@ -129,6 +129,14 @@ async def main():
     ck('welcome can be hidden', await pg.is_hidden('.hsec[data-hs="welcome"]'))
     await pg.click('#home-hidden [data-show="welcome"]')
 
+    # ---- hovering never moves the layout ----
+    box = lambda: pg.evaluate('[...document.querySelectorAll(".hsec, .hsec-h, #wm-text, .stats")].map(e=>{const r=e.getBoundingClientRect();return [Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height)]})')
+    await pg.mouse.move(5, 300); before = await box(); moved = []
+    for sel in ['.hsec[data-hs="welcome"] .hsec-h', '.hsec[data-hs="setup"] .hsec-h', '#wm-text', '.stats', '.hsec[data-hs="welcome"] .hs-more']:
+      bb = await pg.locator(sel).bounding_box(); await pg.mouse.move(bb['x'] + bb['width'] / 2, bb['y'] + bb['height'] / 2); await pg.wait_for_timeout(100)
+      if await box() != before: moved.append(sel)
+    ck('hovering sections doesn\'t shift the layout ' + str(moved), not moved)
+
     # ---- other tabs still fine ----
     for t, sub in [('macro', 'gather'), ('hive', None), ('progress', 'guide'), ('kill', None), ('collect', 'inventory')]:
       await pg.evaluate(f'LuneApp.showTab({json.dumps(t)}{"," + json.dumps(sub) if sub else ""})'); await pg.wait_for_timeout(150)

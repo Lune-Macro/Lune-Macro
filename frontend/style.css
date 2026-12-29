@@ -54,7 +54,7 @@ body{zoom:var(--ui)}
 #w-close:hover{background:color-mix(in srgb,var(--err) 25%,transparent);color:var(--err)}
 
 /* ---------- content ---------- */
-main{flex:1;overflow:auto;padding:20px 24px 24px;min-height:0}
+main{flex:1;overflow:auto;padding:20px 24px 24px;min-height:0;scrollbar-gutter:stable}
 .page{display:none;max-width:760px}.page.on{display:block;animation:in .12s ease-out}
 @keyframes in{from{opacity:0}to{opacity:1}}
 .page>h1,.head-row>h1{display:none}
