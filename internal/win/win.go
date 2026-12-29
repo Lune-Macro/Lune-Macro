@@ -149,7 +149,13 @@ type bitmapInfoHeader struct {
 }
 
 // Capture grabs a screen region as an RGBA image.
-func Capture(x, y, w, h int) *image.RGBA {
+func Capture(x, y, w, h int) *image.RGBA { return capture(x, y, w, h, 0x40000000) }
+
+// CaptureFast is Capture without CAPTUREBLT, which makes Windows sync with the compositor on every
+// grab; for strips read many times a second (the buff bar while walking), like Natro's BitBlt.
+func CaptureFast(x, y, w, h int) *image.RGBA { return capture(x, y, w, h, 0) }
+
+func capture(x, y, w, h int, flags uintptr) *image.RGBA {
 	if w <= 0 || h <= 0 {
 		return image.NewRGBA(image.Rect(0, 0, 1, 1))
 	}
@@ -160,7 +166,7 @@ func Capture(x, y, w, h int) *image.RGBA {
 	bmp, _, _ := pCreateCompatibleBitmap.Call(screen, uintptr(w), uintptr(h))
 	defer pDeleteObject.Call(bmp)
 	old, _, _ := pSelectObject.Call(mem, bmp)
-	pBitBlt.Call(mem, 0, 0, uintptr(w), uintptr(h), screen, uintptr(x), uintptr(y), 0x00CC0020|0x40000000) // SRCCOPY|CAPTUREBLT
+	pBitBlt.Call(mem, 0, 0, uintptr(w), uintptr(h), screen, uintptr(x), uintptr(y), 0x00CC0020|flags) // SRCCOPY (|CAPTUREBLT)
 	pSelectObject.Call(mem, old)
 
 	bi := bitmapInfoHeader{Size: 40, Width: int32(w), Height: -int32(h), Planes: 1, BitCount: 32}

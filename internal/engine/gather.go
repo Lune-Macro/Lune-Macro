@@ -46,7 +46,9 @@ type bot struct {
 	pack          vision.Filter
 	packPct       int
 	hiveConfirmed bool
-	lastBuffs     speedBuffs // last movement buffs read, to log changes
+	buffSeen      int       // haste stacks last read
+	buffSince     time.Time // since when
+	buffLogged    int       // haste stacks last logged
 	driftWarned   bool
 	shiftOn       bool        // Lune turned Shift Lock on and hasn't turned it off yet
 	shiftSeen     bool        // the Shift Lock icon has been seen, so its absence means it's off
@@ -144,18 +146,31 @@ func (b *bot) speedNow() float64 {
 	if !b.cfg.Settings.HasteComp {
 		return ms
 	}
-	area := b.grab(0, b.offY+buffAreaTop, b.e.Rect.W, buffAreaH)
+	r := b.e.Rect
+	area := win.CaptureFast(r.X, r.Y+b.offY+buffAreaTop, r.W, buffAreaH)
 	if area == nil {
 		return ms
 	}
 	s := readBuffs(area)
-	if s != b.lastBuffs {
-		b.lastBuffs = s
-		if s.any() {
-			b.e.Log("info", fmt.Sprintf("Move speed with buffs: %.1f (%s)", buffedSpeed(ms, s), buffText(s)))
+	b.noteBuffs(s)
+	return buffedSpeed(ms, s)
+}
+
+// noteBuffs logs the haste stacks when they settle on a new number (held for 2 seconds), not
+// every flicker of the buff bar.
+func (b *bot) noteBuffs(s speedBuffs) {
+	if s.haste != b.buffSeen {
+		b.buffSeen, b.buffSince = s.haste, time.Now()
+		return
+	}
+	if s.haste != b.buffLogged && time.Since(b.buffSince) >= 2*time.Second {
+		b.buffLogged = s.haste
+		if s.haste > 0 {
+			b.e.Log("info", fmt.Sprintf("Haste x%d: walking at %.1f", s.haste, buffedSpeed(b.moveSpeed(), s)))
+		} else {
+			b.e.Log("info", "Haste ran out")
 		}
 	}
-	return buffedSpeed(ms, s)
 }
 
 // walk holds whatever is held for a number of tiles (4 studs each). With haste compensation on,
@@ -180,7 +195,7 @@ func (b *bot) walk(ctx context.Context, tiles float64, held map[string]bool) err
 		if left := time.Duration((need - dist) / v * float64(time.Second)); left <= 25*time.Millisecond {
 			return b.wait(ctx, left-time.Since(last), held) // the last bit at the current speed
 		}
-		time.Sleep(5 * time.Millisecond)
+		time.Sleep(min(30*time.Millisecond, max(time.Millisecond, time.Duration((need-dist)/v*float64(time.Second))-25*time.Millisecond)))
 		nv := b.speedNow()
 		now := time.Now()
 		dist += (v + nv) / 2 * now.Sub(last).Seconds()
