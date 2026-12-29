@@ -27,7 +27,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-const BotVersion = "2.0.0"
+const BotVersion = "3.0.0"
 
 type fileConfig struct {
 	Token           string `json:"token"`
@@ -171,13 +171,16 @@ func (b *Bot) background(stop chan struct{}) {
 		case <-fast.C:
 			run("reminders", b.sendReminders)
 			run("scheduled announcements", b.sendScheduled)
+			run("scheduled messages", b.sendSchedules)
 		case <-minute.C:
 			run("stats", b.flushStats)
 			run("polls", b.closePolls)
 			run("temporary bans", b.liftTempbans)
+			run("giveaways", b.endGiveaways)
 		case <-slow.C:
 			run("the release check", b.checkReleases)
 			run("stat channels", b.updateStatChannels)
+			run("counters", b.updateCounters)
 			if time.Since(LastBackup(backups)) > 24*time.Hour {
 				if p, err := b.st.Backup(backups, 7); err != nil {
 					log.Printf("backup failed: %v", err)
@@ -200,8 +203,15 @@ func (b *Bot) addCommands() {
 	b.reg.Add(b.statsCommands()...)
 	b.reg.Add(b.extraCommands()...)
 	b.reg.Add(b.setupCommands()...)
-	b.reg.Add(b.regexCommand(), b.automodCommand(), b.welcomeCommand())
+	b.reg.Add(b.regexCommand(), b.automodCommand(), b.welcomeCommand(), b.securityCommand())
+	b.reg.Add(b.modExtraCommands()...)
+	b.reg.Add(b.customCommand(), b.giveawayCommand(), b.counterCommand(), b.scheduleCommand(), b.reactionRoleCommand(), b.voiceCommand())
+	b.reg.Add(b.levelCommands()...)
+	b.reg.Add(b.luneCommands()...)
+	b.reg.Add(b.emojiCommand(), b.translateCommand(), b.settingsCommand())
 	b.helpForms()
+	b.comps["pick"] = b.pickChosen
+	b.comps["masscancel"] = b.massCancel
 	b.confirmButtons()
 }
 

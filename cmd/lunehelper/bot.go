@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"runtime/debug"
@@ -84,6 +85,9 @@ func (b *Bot) Wire() {
 	b.wireLogs()
 	b.wireWelcome()
 	b.wireStarboard()
+	b.wireSecurity()
+	b.wireReactionRoles()
+	b.wireVoice()
 }
 
 // registerGuild puts the server's slash commands (and aliases) on Discord, only when they changed.
@@ -252,6 +256,25 @@ func (b *Bot) onInteraction(i *discordgo.InteractionCreate) {
 	switch i.Type {
 	case discordgo.InteractionApplicationCommand:
 		d := i.ApplicationCommandData()
+		if d.CommandType == discordgo.MessageApplicationCommand && d.Name == "Translate to English" {
+			c.Cmd = b.reg.Get("translate")
+			if d.Resolved != nil && d.Resolved.Messages[d.TargetID] != nil {
+				if left := b.cd.hit("translate"+c.User.ID, 5*time.Second); left > 0 {
+					_ = c.Fail("Slow down a little.")
+					return
+				}
+				_ = b.translateMessage(c, d.Resolved.Messages[d.TargetID])
+			}
+			return
+		}
+		if target, ok := contextMenus[d.Name]; ok && d.CommandType == discordgo.UserApplicationCommand {
+			c.Cmd = b.reg.Get(target)
+			if d.Resolved != nil && d.Resolved.Users[d.TargetID] != nil {
+				c.opts["user"] = d.Resolved.Users[d.TargetID]
+			}
+			b.run(c)
+			return
+		}
 		cmd := b.reg.Resolve(d.Name, c.Cfg().Aliases)
 		if cmd == nil {
 			_ = c.Fail("That command isn't available anymore.")
@@ -340,6 +363,7 @@ func (b *Bot) onMessage(m *discordgo.Message) {
 		return
 	}
 	b.afkCheck(m)
+	b.giveXP(m, g)
 	if b.messageCommand(m, g) {
 		return
 	}
@@ -377,19 +401,43 @@ func (b *Bot) messageCommand(m *discordgo.Message, g GuildConfig) bool {
 	}
 	cmd := b.reg.Resolve(name, g.Aliases)
 	if cmd == nil || !cmd.Prefix {
-		return false // not ours: let help detection and the rest look at it
+		return b.runCustom(m, g, name, words[1:]) // a custom command, or not ours: let help detection look at it
 	}
 	c := &Ctx{B: b, S: b.S, Cmd: cmd, Guild: m.GuildID, Channel: m.ChannelID, User: m.Author, Member: m.Member, M: m}
-	opts, sub, err := parseArgsWith(cmd.Options, words[1:], func(kind, text string) string {
-		exact := strings.HasSuffix(kind, "=")
-		if strings.HasPrefix(kind, "role") {
-			return b.findRole(m.GuildID, text, exact)
+	opts, sub, err := parseArgsWith(cmd.Options, words[1:], b.lookupIn(m.GuildID))
+	var amb *ambiguousErr
+	if errors.As(err, &amb) {
+		b.offerPick(c, m, amb)
+		return true
+	}
+	if err != nil {
+		// replying to someone's message counts as naming them ("reply + ,warn spamming")
+		if r := m.ReferencedMessage; r != nil && r.Author != nil {
+			args := words[1:]
+			at := 0
+			if hasSub(cmd.Options) && len(args) > 0 {
+				at = 1
+			}
+			retry := append(append(append([]string{}, args[:at]...), "<@"+r.Author.ID+">"), args[at:]...)
+			if o2, s2, err2 := parseArgsWith(cmd.Options, retry, b.lookupIn(m.GuildID)); err2 == nil {
+				opts, sub, err = o2, s2, nil
+			}
 		}
-		return b.findMember(m.GuildID, text, exact)
-	})
+	}
 	if err != nil {
 		_ = c.Fail(fmt.Sprintf("%s. Usage: `%s%s %s`", capFirst(err.Error()), g.Prefix, cmd.Name, usage(cmd.Options)))
 		return true
+	}
+	// a reply fills a user option that wasn't given ("reply + ,av")
+	if r := m.ReferencedMessage; r != nil && r.Author != nil {
+		for _, o := range leafOptions(cmd.Options, sub) {
+			if o.Type == discordgo.ApplicationCommandOptionUser {
+				if _, given := opts[o.Name]; !given {
+					opts[o.Name] = r.Author.ID
+				}
+				break
+			}
+		}
 	}
 	c.opts, c.Sub = opts, sub
 	for _, a := range m.Attachments {
@@ -401,6 +449,135 @@ func (b *Bot) messageCommand(m *discordgo.Message, g GuildConfig) bool {
 	}
 	b.run(c)
 	return true
+}
+
+func hasSub(opts []*discordgo.ApplicationCommandOption) bool {
+	return len(opts) > 0 && opts[0].Type == discordgo.ApplicationCommandOptionSubCommand
+}
+
+// leafOptions are a command's options, or its subcommand's.
+func leafOptions(opts []*discordgo.ApplicationCommandOption, sub string) []*discordgo.ApplicationCommandOption {
+	for _, o := range opts {
+		if o.Type == discordgo.ApplicationCommandOptionSubCommand && o.Name == sub {
+			return o.Options
+		}
+	}
+	if hasSub(opts) {
+		return nil
+	}
+	return opts
+}
+
+// lookupIn finds members, roles and channels by name in one server (for message commands).
+func (b *Bot) lookupIn(guild string) lookupFunc {
+	return func(kind, text string) (string, []string) {
+		exact := strings.HasSuffix(kind, "=")
+		switch strings.TrimSuffix(kind, "=") {
+		case "role":
+			return b.findRole(guild, text, exact)
+		case "channel":
+			return b.findChannel(guild, text, exact)
+		}
+		return b.findMember(guild, text, exact)
+	}
+}
+
+// Picking between several matches ------------------------------------------------------------
+
+type pendingPick struct {
+	msg  discordgo.Message
+	text string
+	kind string
+	user string
+	at   time.Time
+}
+
+var (
+	pickMu sync.Mutex
+	picks  = map[string]*pendingPick{}
+)
+
+// offerPick answers an ambiguous name with a menu of what it matched; picking one re-runs the
+// command with that choice.
+func (b *Bot) offerPick(c *Ctx, m *discordgo.Message, amb *ambiguousErr) {
+	tok := newToken()
+	pickMu.Lock()
+	for k, p := range picks {
+		if time.Since(p.at) > 10*time.Minute {
+			delete(picks, k)
+		}
+	}
+	picks[tok] = &pendingPick{msg: *m, text: amb.Text, kind: amb.Kind, user: m.Author.ID, at: time.Now()}
+	pickMu.Unlock()
+	var opts []discordgo.SelectMenuOption
+	for _, id := range amb.IDs {
+		if len(opts) == 25 {
+			break
+		}
+		opts = append(opts, discordgo.SelectMenuOption{Label: trunc(b.describeID(c.Guild, amb.Kind, id), 100), Value: id, Description: id})
+	}
+	_ = c.Reply(Embed(colLune, "", fmt.Sprintf("More than one %s matches **%s**. Which one?", amb.Kind, amb.Text)), true,
+		discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{CustomID: "pick:" + tok, Placeholder: "Pick one", Options: opts}}})
+}
+
+func (b *Bot) describeID(guild, kind, id string) string {
+	switch kind {
+	case "role":
+		if r, err := b.S.State.Role(guild, id); err == nil {
+			return "@" + r.Name
+		}
+	case "channel":
+		if ch, err := b.S.State.Channel(id); err == nil {
+			return "#" + ch.Name
+		}
+	default:
+		if mm, err := b.S.State.Member(guild, id); err == nil && mm.User != nil {
+			name := mm.User.Username
+			if mm.Nick != "" {
+				name = mm.Nick + " (" + mm.User.Username + ")"
+			} else if mm.User.GlobalName != "" && mm.User.GlobalName != mm.User.Username {
+				name = mm.User.GlobalName + " (" + mm.User.Username + ")"
+			}
+			return name
+		}
+	}
+	return id
+}
+
+func (b *Bot) pickChosen(c *Ctx, args []string) error {
+	if len(args) != 1 || len(c.Selected()) == 0 {
+		return nil
+	}
+	pickMu.Lock()
+	p := picks[args[0]]
+	if p != nil && p.user == c.User.ID {
+		delete(picks, args[0])
+	}
+	pickMu.Unlock()
+	if p == nil {
+		return c.Update(Embed(colLune, "", "That menu expired. Run the command again."))
+	}
+	if p.user != c.User.ID {
+		return c.Fail("That menu isn't for you.")
+	}
+	id := c.Selected()[0]
+	ref := map[string]string{"role": "<@&" + id + ">", "channel": "<#" + id + ">"}[p.kind]
+	if ref == "" {
+		ref = "<@" + id + ">"
+	}
+	m := p.msg
+	m.Content = replaceFold(m.Content, p.text, ref)
+	_ = c.Update(Embed(colLune, "", "Picked "+b.describeID(c.Guild, p.kind, id)+"."))
+	b.messageCommand(&m, b.cfg.get(c.Guild))
+	return nil
+}
+
+// replaceFold replaces the first case-insensitive match of old in s.
+func replaceFold(s, old, repl string) string {
+	if i := strings.Index(strings.ToLower(s), strings.ToLower(old)); i >= 0 {
+		return s[:i] + repl + s[i+len(old):]
+	}
+	return s
 }
 
 // messageShortcuts are extra names that only make sense typed ("@Lune pfp").
@@ -470,6 +647,12 @@ func (b *Bot) autocomplete(c *Ctx, i *discordgo.InteractionCreate) {
 		for _, f := range g.FAQ {
 			add(f.Title, f.Key)
 		}
+	case "query":
+		if d, _ := getDocs(); d != nil {
+			for _, sec := range d.Sections {
+				add(sec.Group+" · "+sec.Title, sec.Title)
+			}
+		}
 	case "version":
 		if f, _ := getFeed(); f != nil {
 			for _, r := range f.Releases {
@@ -502,6 +685,10 @@ func (b *Bot) autocomplete(c *Ctx, i *discordgo.InteractionCreate) {
 	case "command":
 		for _, cmd := range b.reg.Sorted() {
 			add("/"+cmd.Name, cmd.Name)
+		}
+	case "name":
+		for _, cc := range g.CustomCmds {
+			add(cc.Name, cc.Name)
 		}
 	case "alias":
 		for _, a := range g.Aliases {

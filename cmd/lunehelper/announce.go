@@ -34,9 +34,9 @@ type Announcement struct {
 }
 
 type annDraft struct {
-	user, channel, role string
-	at                  time.Time
-	made                time.Time
+	user, channel, role, kind string
+	at                        time.Time
+	made                      time.Time
 }
 
 var (
@@ -69,7 +69,8 @@ func (b *Bot) announceCommands() []*Command {
 	return []*Command{
 		{Name: "announce", Desc: "Write an announcement (with a preview before it's posted)", Category: "Setup", Perm: PermStaff,
 			Options: []*discordgo.ApplicationCommandOption{optChan("channel", "Where (default: the announcements channel)", false, discordgo.ChannelTypeGuildText, discordgo.ChannelTypeGuildNews),
-				optRole("ping", "Role to ping (needs permission to mention it)", false), optStr("when", "Schedule it: e.g. 2h, 1d, or 2027-01-01 18:00 UTC", false)},
+				optRole("ping", "Role to ping (needs permission to mention it)", false), optStr("when", "Schedule it: e.g. 2h, 1d, or 2027-01-01 18:00 UTC", false),
+				optStr("type", "What kind of announcement (shown above the title)", false, "Announcement", "New release", "Patch notes", "Maintenance", "Known issue", "Community notice")},
 			Run: func(c *Ctx) error {
 				ch := orStr(c.ChannelOpt("channel"), c.Cfg().AnnounceChannel)
 				if ch == "" {
@@ -86,7 +87,7 @@ func (b *Bot) announceCommands() []*Command {
 						return c.Fail("You don't have permission to ping that role.")
 					}
 				}
-				d := &annDraft{user: c.User.ID, channel: ch, role: role, made: time.Now()}
+				d := &annDraft{user: c.User.ID, channel: ch, role: role, made: time.Now(), kind: c.Str("type")}
 				if w := c.Str("when"); w != "" {
 					t, err := parseWhen(w)
 					if err != nil {
@@ -163,6 +164,9 @@ func (b *Bot) announceForm(c *Ctx, args []string, f map[string]string) error {
 		return c.Fail("Image links should start with https://.")
 	}
 	e := Embed(col, f["title"], f["text"])
+	if d.kind != "" && d.kind != "Announcement" {
+		e.Author = &discordgo.MessageEmbedAuthor{Name: d.kind}
+	}
 	if f["image"] != "" {
 		e.Image = &discordgo.MessageEmbedImage{URL: f["image"]}
 	}
@@ -281,7 +285,7 @@ func (b *Bot) sendScheduled() {
 
 // New Lune versions -------------------------------------------------------------------------------
 
-const releasesURL = "https://lune-macro.github.io/releases.json"
+var releasesURL = "https://lune-macro.github.io/releases.json" // a var so tests can point it at a local copy
 
 var (
 	feedMu   sync.Mutex

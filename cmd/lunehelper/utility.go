@@ -398,14 +398,14 @@ func orInt(n, def int) int {
 }
 
 // findMember finds one member by username, display name, nickname or ID ("" if none or several).
-func (b *Bot) findMember(guild, text string, exactOnly bool) string {
+func (b *Bot) findMember(guild, text string, exactOnly bool) (string, []string) {
 	q := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(text), "@"))
 	if q == "" {
-		return ""
+		return "", nil
 	}
 	g, err := b.S.State.Guild(guild)
 	if err != nil {
-		return ""
+		return "", nil
 	}
 	var exact, prefix []string
 	for _, m := range g.Members {
@@ -431,23 +431,26 @@ func (b *Bot) findMember(guild, text string, exactOnly bool) string {
 		}
 	}
 	if len(exact) == 1 {
-		return exact[0]
+		return exact[0], nil
 	}
-	if len(exact) == 0 && len(prefix) == 1 {
-		return prefix[0]
+	if len(exact) > 1 {
+		return "", exact
 	}
-	return ""
+	if len(prefix) == 1 {
+		return prefix[0], nil
+	}
+	return "", prefix
 }
 
 // findRole finds one role by name or ID ("" if none or several).
-func (b *Bot) findRole(guild, text string, exactOnly bool) string {
+func (b *Bot) findRole(guild, text string, exactOnly bool) (string, []string) {
 	q := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(text), "@"))
 	if q == "" {
-		return ""
+		return "", nil
 	}
 	g, err := b.S.State.Guild(guild)
 	if err != nil {
-		return ""
+		return "", nil
 	}
 	var exact, prefix []string
 	for _, r := range g.Roles {
@@ -463,12 +466,15 @@ func (b *Bot) findRole(guild, text string, exactOnly bool) string {
 		}
 	}
 	if len(exact) == 1 {
-		return exact[0]
+		return exact[0], nil
 	}
-	if len(exact) == 0 && len(prefix) == 1 {
-		return prefix[0]
+	if len(exact) > 1 {
+		return "", exact
 	}
-	return ""
+	if len(prefix) == 1 {
+		return prefix[0], nil
+	}
+	return "", prefix
 }
 
 // topPosition is the position of a member's highest role.
@@ -535,4 +541,36 @@ func (b *Bot) cmdRole(c *Ctx) error {
 		return friendlyErr(err)
 	}
 	return c.Ok(fmt.Sprintf("Gave %s <@&%s>.", u.Mention(), r.ID))
+}
+
+// findChannel finds one channel by name (with or without #) or ID.
+func (b *Bot) findChannel(guild, text string, exactOnly bool) (string, []string) {
+	q := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(text), "#"))
+	if q == "" {
+		return "", nil
+	}
+	g, err := b.S.State.Guild(guild)
+	if err != nil {
+		return "", nil
+	}
+	var exact, prefix []string
+	for _, ch := range g.Channels {
+		n := strings.ToLower(ch.Name)
+		switch {
+		case ch.ID == q || n == q || n == strings.ReplaceAll(q, " ", "-"):
+			exact = append(exact, ch.ID)
+		case !exactOnly && len(q) >= 3 && strings.HasPrefix(n, q):
+			prefix = append(prefix, ch.ID)
+		}
+	}
+	if len(exact) == 1 {
+		return exact[0], nil
+	}
+	if len(exact) > 1 {
+		return "", exact
+	}
+	if len(prefix) == 1 {
+		return prefix[0], nil
+	}
+	return "", prefix
 }

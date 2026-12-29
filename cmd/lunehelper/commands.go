@@ -321,8 +321,16 @@ func (r *Registry) Slash(g GuildConfig) []*discordgo.ApplicationCommand {
 	if len(out) > 100 { // Discord's limit per server
 		out = out[:100]
 	}
+	// right-click menus on a member (these don't count toward the 100)
+	for name := range contextMenus {
+		out = append(out, &discordgo.ApplicationCommand{Name: name, Type: discordgo.UserApplicationCommand})
+	}
+	out = append(out, &discordgo.ApplicationCommand{Name: "Translate to English", Type: discordgo.MessageApplicationCommand})
 	return out
 }
+
+// contextMenus: right-click → Apps entries on a member, and the command each runs on them.
+var contextMenus = map[string]string{"Avatar": "avatar", "User info": "userinfo", "Banner": "banner"}
 
 // levelFor is the level a command needs in this server: its default, raised (never lowered for
 // staff/admin commands) by the server's settings, or "off".
@@ -355,9 +363,20 @@ func parseArgs(opts []*discordgo.ApplicationCommandOption, words []string) (map[
 	return parseArgsWith(opts, words, nil)
 }
 
-// lookupFunc finds a member ("user") or role ("role") by name in the server: an ID, or "" if
-// nothing (or more than one thing) matches.
-type lookupFunc func(kind, text string) string
+// lookupFunc finds a member ("user"), role ("role") or channel ("channel") by name in the server.
+// It returns the one match's ID, or "" and the IDs of everything that matched equally well (so the
+// person can pick: nothing is ever chosen at random). A kind ending in "=" wants exact names only.
+type lookupFunc func(kind, text string) (string, []string)
+
+// ambiguousErr: a name matched several members/roles/channels; the caller offers a menu.
+type ambiguousErr struct {
+	Kind, Text string
+	IDs        []string
+}
+
+func (e *ambiguousErr) Error() string {
+	return fmt.Sprintf("%q matches more than one %s", e.Text, strings.TrimSuffix(e.Kind, "="))
+}
 
 // parseArgsWith is parseArgs that can also find people and roles by name ("robmyblox", "Bob",
 // "mod", "Bee Expert"), not just by mention or ID.
@@ -394,10 +413,12 @@ func parseArgsWith(opts []*discordgo.ApplicationCommandOption, words []string, l
 				out[o.Name] = m[1]
 			} else if reID.MatchString(w) {
 				out[o.Name] = w
-			} else if id, n := lookupWords(lookup, "user", words, len(opts)-i-1, o.Required); id != "" {
+			} else if id, n, amb := lookupWords(lookup, "user", words, len(opts)-i-1, o.Required); id != "" {
 				out[o.Name] = id // a username, display name or nickname (up to 4 words)
 				words = words[n:]
 				continue
+			} else if amb != nil {
+				return nil, sub, amb
 			} else if o.Required {
 				if lookup != nil {
 					return nil, sub, fmt.Errorf("I couldn't find a member called %q (try their @mention, username or ID)", w)
@@ -411,7 +432,16 @@ func parseArgsWith(opts []*discordgo.ApplicationCommandOption, words []string, l
 				out[o.Name] = m[1]
 			} else if reID.MatchString(w) {
 				out[o.Name] = w
+			} else if id, n, amb := lookupWords(lookup, "channel", words, len(opts)-i-1, o.Required); id != "" {
+				out[o.Name] = id // a channel name, with or without #
+				words = words[n:]
+				continue
+			} else if amb != nil {
+				return nil, sub, amb
 			} else if o.Required {
+				if lookup != nil {
+					return nil, sub, fmt.Errorf("I couldn't find a channel called %q", w)
+				}
 				return nil, sub, fmt.Errorf("%s should be a #channel", o.Name)
 			} else {
 				continue
@@ -421,10 +451,12 @@ func parseArgsWith(opts []*discordgo.ApplicationCommandOption, words []string, l
 				out[o.Name] = m[1]
 			} else if reID.MatchString(w) {
 				out[o.Name] = w
-			} else if id, n := lookupWords(lookup, "role", words, len(opts)-i-1, o.Required); id != "" {
+			} else if id, n, amb := lookupWords(lookup, "role", words, len(opts)-i-1, o.Required); id != "" {
 				out[o.Name] = id // a role name, which can be several words
 				words = words[n:]
 				continue
+			} else if amb != nil {
+				return nil, sub, amb
 			} else if o.Required {
 				if lookup != nil {
 					return nil, sub, fmt.Errorf("I couldn't find a role called %q", strings.Join(words, " "))
@@ -468,10 +500,11 @@ func parseArgsWith(opts []*discordgo.ApplicationCommandOption, words []string, l
 }
 
 // lookupWords tries the longest run of words (up to 4, or all that's left for the last option)
-// that names one member or role. It returns the ID and how many words it used.
-func lookupWords(lookup lookupFunc, kind string, words []string, after int, required bool) (string, int) {
+// that names one member, role or channel. It returns the ID and how many words it used, or the
+// longest ambiguous match.
+func lookupWords(lookup lookupFunc, kind string, words []string, after int, required bool) (string, int, *ambiguousErr) {
 	if lookup == nil || len(words) == 0 {
-		return "", 0
+		return "", 0, nil
 	}
 	most := min(len(words), 4)
 	if after == 0 {
@@ -480,12 +513,18 @@ func lookupWords(lookup lookupFunc, kind string, words []string, after int, requ
 	if !required {
 		kind += "=" // an optional one could just as well be the next option's text: exact names only
 	}
+	var amb *ambiguousErr
 	for n := most; n >= 1; n-- {
-		if id := lookup(kind, strings.Join(words[:n], " ")); id != "" {
-			return id, n
+		text := strings.Join(words[:n], " ")
+		id, cands := lookup(kind, text)
+		if id != "" {
+			return id, n, nil
+		}
+		if amb == nil && len(cands) > 1 {
+			amb = &ambiguousErr{Kind: strings.TrimSuffix(kind, "="), Text: text, IDs: cands}
 		}
 	}
-	return "", 0
+	return "", 0, amb
 }
 
 func subNames(opts []*discordgo.ApplicationCommandOption) string {

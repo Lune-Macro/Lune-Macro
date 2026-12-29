@@ -42,7 +42,11 @@ func (b *Bot) wireWelcome() {
 }
 
 func (b *Bot) onJoin(m *discordgo.Member) {
-	if m == nil || m.User == nil || m.User.Bot {
+	if m == nil || m.User == nil {
+		return
+	}
+	defer b.safe("a milestone", m.GuildID, func() { b.milestone(m.GuildID) })
+	if m.User.Bot {
 		return
 	}
 	g := b.cfg.get(m.GuildID)

@@ -34,6 +34,10 @@ func matchResponder(rs []AutoResponder, text string) *AutoResponder {
 			continue
 		}
 		switch r.Match {
+		case "regex":
+			if re := compiled(r.Trigger); re != nil && len(text) <= 4000 && re.MatchString(text) {
+				return r
+			}
 		case "exact":
 			if t == trig {
 				return r
@@ -76,12 +80,38 @@ func isWordByte(c byte) bool {
 }
 
 func (b *Bot) autorespond(m *discordgo.Message, g GuildConfig) {
-	r := matchResponder(g.Responses, m.Content)
-	if r == nil || b.hcd.hit(fmt.Sprintf("ar%s%d", m.ChannelID, r.ID), 30*time.Second) > 0 {
+	var here []AutoResponder
+	for _, r := range g.Responses {
+		if len(r.Channels) == 0 || contains(r.Channels, m.ChannelID) || contains(r.Channels, b.parentOf(m.ChannelID)) {
+			here = append(here, r)
+		}
+	}
+	r := matchResponder(here, m.Content)
+	if r == nil {
 		return
 	}
-	_, _ = b.S.ChannelMessageSendComplex(m.ChannelID, &discordgo.MessageSend{Content: fillTemplate(r.Response, b.helpVars(g, m.Author.ID)),
-		Reference: m.Reference(), AllowedMentions: &discordgo.MessageAllowedMentions{}})
+	cd := time.Duration(r.Cooldown) * time.Second
+	if r.Cooldown == 0 {
+		cd = 30 * time.Second
+	}
+	if b.hcd.hit(fmt.Sprintf("ar%s%d", m.ChannelID, r.ID), cd) > 0 {
+		return
+	}
+	text := renderTemplate(r.Response, b.richVars(m.GuildID, m.ChannelID, m.Author, strings.Fields(m.Content)))
+	ms := &discordgo.MessageSend{AllowedMentions: &discordgo.MessageAllowedMentions{}}
+	if r.Embed {
+		ms.Embeds = []*discordgo.MessageEmbed{Embed(colLune, "", trunc(text, 4000))}
+	} else {
+		ms.Content = trunc(text, 2000)
+	}
+	if !r.Delete {
+		ms.Reference = m.Reference()
+	}
+	_, _ = b.S.ChannelMessageSendComplex(m.ChannelID, ms)
+	if r.Delete {
+		b.msgs.markBotDeleted(m.ID, "autoresponder")
+		_ = b.S.ChannelMessageDelete(m.ChannelID, m.ID)
+	}
 }
 
 func (b *Bot) extraCommands() []*Command {
@@ -89,9 +119,12 @@ func (b *Bot) extraCommands() []*Command {
 	return []*Command{
 		{Name: "autoresponder", Desc: "Automatic replies to keywords", Category: "Setup", Perm: PermAdmin,
 			Options: []*discordgo.ApplicationCommandOption{
-				sub("add", "Add one", optStr("trigger", "Word or phrase", true), optStr("response", "Reply ({user} {help} {getlune})", true),
-					optStr("match", "How it matches", false, "contains=Contains the phrase", "exact=Whole message is the phrase", "starts=Message starts with it")),
+				sub("add", "Add one", optStr("trigger", "Word, phrase or regex", true), optStr("response", "Reply ({user} {mention} {server} {channel} {random:a|b})", true),
+					optStr("match", "How it matches", false, "contains=Contains the phrase", "exact=Whole message is the phrase", "starts=Message starts with it", "regex=Regex"),
+					optBool("embed", "Reply with an embed", false), optInt("cooldown", "Seconds before it answers again in a channel (default 30)", false, 1, 86400),
+					optChan("channel", "Only in this channel", false), optBool("delete", "Delete the message that triggered it", false)),
 				sub("list", "Show them"), sub("remove", "Delete one", optInt("id", "Its number", true, 1, 1e9)), sub("toggle", "Turn one on or off", optInt("id", "Its number", true, 1, 1e9)),
+				sub("restrict", "Limit one to a channel (again to undo)", optInt("id", "Its number", true, 1, 1e9), optChan("channel", "The channel", true)),
 			},
 			Run: func(c *Ctx) error {
 				g := c.Cfg()
@@ -101,7 +134,16 @@ func (b *Bot) extraCommands() []*Command {
 					if err != nil {
 						return err
 					}
-					r := AutoResponder{ID: id, Trigger: c.Str("trigger"), Response: c.Str("response"), Match: orStr(c.Str("match"), "contains"), Enabled: true}
+					r := AutoResponder{ID: id, Trigger: c.Str("trigger"), Response: c.Str("response"), Match: orStr(c.Str("match"), "contains"), Enabled: true,
+						Embed: c.Bool("embed", false), Cooldown: c.Int("cooldown", 0), Delete: c.Bool("delete", false)}
+					if ch := c.ChannelOpt("channel"); ch != "" {
+						r.Channels = []string{ch}
+					}
+					if r.Match == "regex" {
+						if err := checkPattern(r.Trigger); err != nil {
+							return c.Fail(capFirst(err.Error()) + ".")
+						}
+					}
 					if _, err := c.B.editConfig(c, "Added autoresponder "+r.Trigger, func(g *GuildConfig) error { g.Responses = append(g.Responses, r); return nil }); err != nil {
 						return err
 					}
@@ -126,7 +168,11 @@ func (b *Bot) extraCommands() []*Command {
 								if c.Sub == "remove" {
 									continue
 								}
-								r.Enabled = !r.Enabled
+								if c.Sub == "restrict" {
+									r.Channels = toggle(append([]string(nil), r.Channels...), c.ChannelOpt("channel"))
+								} else {
+									r.Enabled = !r.Enabled
+								}
 							}
 							out = append(out, r)
 						}

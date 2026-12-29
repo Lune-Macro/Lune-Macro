@@ -140,6 +140,8 @@ func (b *Bot) logTo(guild, category string, e *discordgo.MessageEmbed, files ...
 		ch = g.Logs.Voice
 	case "bot":
 		ch = g.Logs.Bot
+	case "security":
+		ch = orStr(g.Logs.Security, g.Logs.Moderation)
 	}
 	if ch == "" {
 		return

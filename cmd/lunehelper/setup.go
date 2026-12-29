@@ -60,6 +60,7 @@ var setupPages = []struct {
 	{"More logs", "The rest of the log channels.", []setupField{
 		{"lsrv", "Server logs (channels, roles, webhooks)", "channel", func(g *GuildConfig) []string { return ids(g.Logs.Server) }, func(g *GuildConfig, v []string) { g.Logs.Server = one(v) }},
 		{"lvc", "Voice logs", "channel", func(g *GuildConfig) []string { return ids(g.Logs.Voice) }, func(g *GuildConfig, v []string) { g.Logs.Voice = one(v) }},
+		{"lsec", "Security log (anti-nuke alerts)", "channel", func(g *GuildConfig) []string { return ids(g.Logs.Security) }, func(g *GuildConfig, v []string) { g.Logs.Security = one(v) }},
 		{"blog", "Bot log channel (errors, settings changes)", "channel", func(g *GuildConfig) []string { return ids(g.Logs.Bot) }, func(g *GuildConfig, v []string) { g.Logs.Bot = one(v) }},
 	}},
 	{"Roles", "Who's who. Staff can moderate; admins can change the bot's settings. People with Discord's own moderation or Manage Server permission already count.", []setupField{

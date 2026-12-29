@@ -10,12 +10,16 @@ import (
 
 // Feed is the website's releases.json.
 type Feed struct {
-	DownloadURL     string    `json:"download_url"`
-	DownloadVersion string    `json:"download_version"`
-	DownloadSHA256  string    `json:"download_sha256"`
-	Site            string    `json:"site"`
-	Discord         string    `json:"discord"`
-	Releases        []Release `json:"releases"`
+	DownloadURL     string     `json:"download_url"`
+	DownloadVersion string     `json:"download_version"`
+	DownloadSHA256  string     `json:"download_sha256"`
+	Site            string     `json:"site"`
+	Discord         string     `json:"discord"`
+	Requirements    [][]string `json:"requirements"`
+	Works           [][]string `json:"works"`
+	Soon            [][]string `json:"soon"`
+	Notice          string     `json:"notice"` // maintenance or other notice from the site ("" = none)
+	Releases        []Release  `json:"releases"`
 }
 
 // Release is one changelog entry; each change is [kind, text].

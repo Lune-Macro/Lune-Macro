@@ -29,6 +29,13 @@ type fakeDiscord struct {
 	mu    sync.Mutex
 	calls []call
 	n     int
+	audit []map[string]any // entries the audit log endpoint returns
+}
+
+// auditEntry makes an audit log entry from just now.
+func auditEntry(action discordgo.AuditLogAction, user, target string) map[string]any {
+	id := (time.Now().UnixMilli() - 1420070400000) << 22
+	return map[string]any{"id": fmt.Sprint(id + int64(randInt(1000))), "user_id": user, "target_id": target, "action_type": int(action)}
 }
 
 func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -67,7 +74,16 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 		uid := strings.TrimPrefix(path, "/users/")
 		return resp(200, map[string]any{"id": uid, "username": "user" + uid[len(uid)-2:]})
 	case strings.HasSuffix(path, "/audit-logs"):
-		return resp(200, map[string]any{"audit_log_entries": []any{}})
+		f.mu.Lock()
+		var entries []map[string]any
+		want := r.URL.Query().Get("action_type")
+		for _, e := range f.audit {
+			if want == "" || fmt.Sprint(e["action_type"]) == want {
+				entries = append(entries, e)
+			}
+		}
+		f.mu.Unlock()
+		return resp(200, map[string]any{"audit_log_entries": entries})
 	case strings.HasSuffix(path, "/invites"):
 		return resp(200, []any{})
 	case r.Method == "GET" && strings.Contains(path, "/messages"):
@@ -118,19 +134,23 @@ func (f *fakeDiscord) dump() string {
 }
 
 const (
-	guildID     = "100000000000000001"
-	botID       = "100000000000000002"
-	ownerID     = "100000000000000003"
-	userAlice   = "100000000000000004" // a normal member
-	userBob     = "100000000000000005" // a moderator (role)
-	roleMod     = "100000000000000006"
-	roleBot     = "100000000000000007"
-	chanGeneral = "100000000000000008"
-	chanHelp    = "100000000000000009"
-	chanStaff   = "100000000000000010"
-	chanModLog  = "100000000000000011"
-	userCarol   = "100000000000000012" // another normal member
-	roleBee     = "100000000000000013" // a plain role
+	guildID      = "100000000000000001"
+	botID        = "100000000000000002"
+	ownerID      = "100000000000000003"
+	userAlice    = "100000000000000004" // a normal member
+	userBob      = "100000000000000005" // a moderator (role)
+	roleMod      = "100000000000000006"
+	roleBot      = "100000000000000007"
+	chanGeneral  = "100000000000000008"
+	chanHelp     = "100000000000000009"
+	chanStaff    = "100000000000000010"
+	chanModLog   = "100000000000000011"
+	userCarol    = "100000000000000012" // another normal member
+	roleBee      = "100000000000000013" // a plain role
+	chanVoiceHub = "100000000000000014"
+	chanCounter  = "100000000000000015"
+	userDave     = "100000000000000016" // shares a display name with dave2
+	userDave2    = "100000000000000017"
 )
 
 func e2eBot(t *testing.T) (*Bot, *fakeDiscord) {
@@ -142,7 +162,7 @@ func e2eBot(t *testing.T) (*Bot, *fakeDiscord) {
 	s.State.User = &discordgo.User{ID: botID, Username: "Lune", Bot: true}
 	s.SyncEvents = true // run handlers inline so tests see their effects
 	s.ShouldRetryOnRateLimit = false
-	g := &discordgo.Guild{ID: guildID, Name: "Lune", OwnerID: ownerID, MemberCount: 4,
+	g := &discordgo.Guild{ID: guildID, Name: "Lune", OwnerID: ownerID, MemberCount: 7,
 		Roles: []*discordgo.Role{
 			{ID: guildID, Name: "@everyone", Permissions: discordgo.PermissionViewChannel | discordgo.PermissionSendMessages},
 			{ID: roleMod, Name: "Mod", Position: 5, Permissions: discordgo.PermissionModerateMembers | discordgo.PermissionKickMembers | discordgo.PermissionBanMembers | discordgo.PermissionManageMessages},
@@ -151,6 +171,8 @@ func e2eBot(t *testing.T) (*Bot, *fakeDiscord) {
 		},
 		Channels: []*discordgo.Channel{
 			{ID: chanGeneral, GuildID: guildID, Name: "general", Type: discordgo.ChannelTypeGuildText},
+			{ID: chanVoiceHub, GuildID: guildID, Name: "Join to Create", Type: discordgo.ChannelTypeGuildVoice},
+			{ID: chanCounter, GuildID: guildID, Name: "Members: 0", Type: discordgo.ChannelTypeGuildVoice},
 			{ID: chanHelp, GuildID: guildID, Name: "help", Type: discordgo.ChannelTypeGuildForum},
 			{ID: chanStaff, GuildID: guildID, Name: "staff", Type: discordgo.ChannelTypeGuildText},
 			{ID: chanModLog, GuildID: guildID, Name: "mod-log", Type: discordgo.ChannelTypeGuildText},
@@ -161,6 +183,8 @@ func e2eBot(t *testing.T) (*Bot, *fakeDiscord) {
 			{GuildID: guildID, User: &discordgo.User{ID: userAlice, Username: "alice"}, JoinedAt: time.Now().Add(-48 * time.Hour)},
 			{GuildID: guildID, User: &discordgo.User{ID: userBob, Username: "bob"}, Roles: []string{roleMod}},
 			{GuildID: guildID, User: &discordgo.User{ID: userCarol, Username: "carol", GlobalName: "Carol C"}, Nick: "robmyblox", JoinedAt: time.Now().Add(-72 * time.Hour)},
+			{GuildID: guildID, User: &discordgo.User{ID: userDave, Username: "dave_one", GlobalName: "Dave"}},
+			{GuildID: guildID, User: &discordgo.User{ID: userDave2, Username: "dave_two", GlobalName: "Dave"}},
 		}}
 	if err := s.State.GuildAdd(g); err != nil {
 		t.Fatal(err)
@@ -739,7 +763,7 @@ func TestE2EPrefixCommands(t *testing.T) {
 	// forms can't open from a message: it says so instead of failing silently
 	f.reset()
 	_, _ = b.cfg.edit(guildID, func(g *GuildConfig) error { g.BugChannel = chanStaff; return nil })
-	say(b, userAlice, ",report")
+	say(b, userAlice, ",report 0.18.0 win11")
 	if p := f.find("POST", "/channels/"+chanGeneral+"/messages"); len(p) != 1 || !strings.Contains(p[0].Raw, "slash command") {
 		t.Fatalf("!report:\n%s", f.dump())
 	}

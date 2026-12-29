@@ -175,28 +175,29 @@ func (b *Bot) feedbackCommands() []*Command {
 				return c.Ok(fmt.Sprintf("Suggestion #%d is now **%s**.", id, suggestStatus[s.Status].label))
 			}},
 		{Name: "report", Desc: "Report a bug in Lune", Category: "Community", Cooldown: 120,
-			Options: []*discordgo.ApplicationCommandOption{optFile("screenshot", "A screenshot or log file (optional)", false)},
+			Options: []*discordgo.ApplicationCommandOption{
+				{Type: discordgo.ApplicationCommandOptionString, Name: "version", Description: "Your Lune version (shown under the sidebar in Lune)", Required: true, Autocomplete: true},
+				optStr("os", "Your Windows version", true, "win11=Windows 11", "win10=Windows 10", "other=Other"),
+				optFile("screenshot", "A screenshot or log file (optional)", false)},
 			Run: func(c *Ctx) error {
 				if c.Cfg().BugChannel == "" {
 					return c.Fail("Bug reports aren't set up yet. Make a help post instead.")
 				}
-				att := ""
 				if a := c.Attachment("screenshot"); a != nil {
-					att = a.URL
 					bugAttach.Store(c.Guild+c.User.ID, a.URL)
 				} else {
 					bugAttach.Delete(c.Guild + c.User.ID)
 				}
-				_ = att
+				bugAttach.Store(c.Guild+c.User.ID+"/v", trunc(strings.TrimPrefix(c.Str("version"), "v"), 40))
+				bugAttach.Store(c.Guild+c.User.ID+"/os", map[string]string{"win11": "Windows 11", "win10": "Windows 10", "other": "Other"}[c.Str("os")])
 				return c.Modal("bug", "Bug report",
 					ti("title", "Short title", "", true, false, 100),
 					ti("desc", "What happened? (steps to reproduce)", "", true, true, 1500),
 					ti("expected", "What did you expect to happen?", "", true, true, 500),
-					ti("actual", "What happened instead? (error text)", "", true, true, 1000),
-					ti("version", "Lune version and Windows version", "e.g. Lune 0.18.0, Windows 11", true, false, 100))
+					ti("actual", "What happened instead? (error text)", "", true, true, 1000))
 			}},
 		{Name: "bugs", Desc: "Bug reports by status", Category: "Community", Perm: PermStaff,
-			Options: []*discordgo.ApplicationCommandOption{optStr("status", "Which (default: everything not closed)", false, "new=New", "reviewing=Reviewing", "confirmed=Confirmed", "fixed=Fixed", "closed=Closed")},
+			Options: []*discordgo.ApplicationCommandOption{optStr("status", "Which (default: everything not closed)", false, "new=Received", "reviewing=Investigating", "confirmed=Confirmed", "fixed=Fixed", "closed=Closed")},
 			Run: func(c *Ctx) error {
 				want := c.Str("status")
 				var lines []string
@@ -226,6 +227,7 @@ type BugReport struct {
 	Expected    string    `json:"expected"`
 	Actual      string    `json:"actual"`
 	Version     string    `json:"version"`
+	OS          string    `json:"os"`
 	Attachment  string    `json:"attachment"`
 	Status      string    `json:"status"`
 	Channel     string    `json:"channel"`
@@ -238,7 +240,7 @@ var bugStatuses = map[string]struct {
 	label string
 	color int
 }{
-	"new": {"New", colBlue}, "reviewing": {"Reviewing", colWarn}, "confirmed": {"Confirmed", colBad}, "fixed": {"Fixed", colGood}, "closed": {"Closed", colDark},
+	"new": {"Received", colBlue}, "reviewing": {"Investigating", colWarn}, "confirmed": {"Confirmed", colBad}, "fixed": {"Fixed", colGood}, "closed": {"Closed", colDark},
 }
 
 var bugAttach = &syncMapStr{}
@@ -249,7 +251,8 @@ func bugEmbed(r *BugReport) *discordgo.MessageEmbed {
 	e.Fields = []*discordgo.MessageEmbedField{
 		{Name: "Expected", Value: trunc(r.Expected, 1024)},
 		{Name: "Actual", Value: trunc(r.Actual, 1024)},
-		{Name: "Version / OS", Value: trunc(r.Version, 1024), Inline: true},
+		{Name: "Lune version", Value: orStr(trunc(r.Version, 1024), "not given"), Inline: true},
+		{Name: "System", Value: orStr(trunc(r.OS, 1024), "not given"), Inline: true},
 		{Name: "Status", Value: st.label, Inline: true},
 		{Name: "Reporter", Value: fmt.Sprintf("<@%s> %s\n`%s`", r.Reporter, r.ReporterTag, r.Reporter), Inline: true},
 	}
@@ -284,6 +287,12 @@ func (b *Bot) bugSubmitted(c *Ctx, args []string, f map[string]string) error {
 	}
 	r := &BugReport{ID: id, Reporter: c.User.ID, ReporterTag: c.User.Username, Title: f["title"], Desc: f["desc"], Expected: f["expected"], Actual: f["actual"],
 		Version: f["version"], Status: "new", Channel: g.BugChannel, At: time.Now().UTC()}
+	if v, ok := bugAttach.Load(c.Guild + c.User.ID + "/v"); ok {
+		r.Version = v
+	}
+	if v, ok := bugAttach.Load(c.Guild + c.User.ID + "/os"); ok {
+		r.OS = v
+	}
 	if v, ok := bugAttach.Load(c.Guild + c.User.ID); ok {
 		r.Attachment = v
 		bugAttach.Delete(c.Guild + c.User.ID)

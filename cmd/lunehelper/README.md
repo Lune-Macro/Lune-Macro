@@ -31,20 +31,31 @@ runs the server: help, moderation, logs, automod, suggestions, bug reports and a
 
 | Area | Commands |
 |---|---|
+| Lune | `/lune` (info, version, status, changelog, updates, requirements, download, guide), `/docs` (searches the documentation), `/report` (bug reports: version, OS, screenshot; staff statuses Received → Investigating → Confirmed → Fixed → Closed), `/bugs`, `/download`, `/changelog`, `/updates`, new-version announcements |
 | Help | automatic "go to #help" replies (see below), `/faq`, `/helpguide`, `/resolve`, `/helpdetect` |
-| Moderation | `/role` (give or take a role) `/warn` `/warnings` `/clearwarnings` `/timeout` `/untimeout` `/kick` `/ban` (optional duration) `/unban` `/purge` `/slowmode` `/lock` `/unlock` `/modlogs` `/modstats` `/case` `/note` |
+| Moderation | `/warn` `/warnings` `/clearwarnings` `/timeout` `/untimeout` `/kick` `/ban` (optional duration) `/unban` `/purge` `/slowmode` `/lock` `/unlock` `/nickname` `/role` `/massrole` `/modlogs` `/modstats` `/case` `/note` |
 | Automod | `/automod` (spam, duplicates, mass mentions, invites, links, phishing, banned words, caps, emoji, repeated characters, new accounts, raid mode), `/regex` |
-| Info | `/roles` `/avatar` `/banner` `/userinfo` `/serverinfo` `/roleinfo` `/channelinfo` `/botinfo` `/ping` |
-| Community | `/help` `/links` `/download` `/changelog` `/updates` `/invite` `/poll` `/remindme` `/reminders` `/countdown` `/define` `/choose` `/roll` `/afk` `/feedback` `/membercount` `/serverstats` `/topcommands` |
-| Feedback | `/suggest` `/suggestion` (staff), `/report` `/bugs` |
-| Server | `/welcome` `/announce` `/announcements` `/autoresponder` `/rolepanel`, a starboard (set in `/config general`), logs for messages, members, moderation, channels, roles, voice and the bot itself |
-| Config | `/setup` `/config` (show, reset, export, import) `/alias` `/permissions` `/cooldown` |
+| Security | `/security`: anti-nuke limits for channel/role deletion, channel creation, bans, kicks and webhooks; kicks bots added by untrusted members, undoes dangerous permissions and roles they hand out; trusted members and roles; strip roles, kick, ban or log only. Off until turned on. |
+| Info | `/avatar` `/banner` `/userinfo` `/serverinfo` `/roleinfo` `/roles` `/channelinfo` `/botinfo` `/emoji` `/translate` `/ping`; right-click a member → Apps → Avatar / User info / Banner; right-click a message → Apps → Translate to English |
+| Community | `/help` `/links` `/invite` `/poll` `/remindme` `/reminders` `/countdown` `/define` `/choose` `/roll` `/afk` `/feedback` `/suggest` `/rank` `/leaderboard` `/giveaway` `/voice` `/membercount` `/serverstats` `/topcommands` |
+| Automation | `/customcommand` (your own commands with variables, embeds, aliases, role/channel limits, cooldowns), `/autoresponder` (contains/exact/starts/regex, embeds, channel limits, cooldowns), `/schedule` (once, hourly, daily, weekly), `/reactionrole`, `/rolepanel` (buttons), `/counter` (channels showing live counts, member milestones), `/levels` (XP, level-up messages, reward roles), `/welcome` (welcome/leave messages, auto roles, verify button, account age) |
+| Server | `/announce` (types: release, patch notes, maintenance, known issue, notice; preview and schedule), `/announcements`, starboard (in `/config general`), logs for messages, members, moderation, channels, roles, voice, security and the bot itself |
+| Config | `/settings` (dashboard with quick switches), `/setup` (step by step), `/config` (show, reset, export, import) `/prefix` `/alias` `/permissions` `/cooldown` |
 
 Every command also works as a message with the prefix (`,` by default, change it with `/prefix`) or by mentioning the bot (forms like `/report` still need the slash version):
-`@Lune av @someone`, `,warnings @someone`, `,role robmyblox bee expert`. People can be named by mention, username, display name, nickname or ID, and roles by mention, name or ID.
+`@Lune av @someone`, `,warnings @someone`, `,role robmyblox bee expert`, `,lock general`.
+People can be named by mention, username, display name, nickname or ID (or by replying to their message);
+roles by mention, name or ID; channels by mention, name or ID. If a name matches more than one, the bot
+shows a menu to pick from instead of guessing.
 
 Staff commands need **Moderate Members** (or a staff role set in /setup); config needs
-**Administrator** or **Manage Server**. Kicks, bans, purges and resets ask for a confirmation.
+**Administrator** or **Manage Server**. Kicks, bans, purges, mass role changes and resets ask for a confirmation.
+
+**Permissions used by the newer features:** temporary voice needs Manage Channels and Move Members,
+`/nickname` needs Manage Nicknames, `/emoji add` needs Manage Expressions, and security's webhook
+cleanup needs Manage Webhooks. Giving the bot Administrator covers all of them.
+
+**Translation** uses MyMemory's free service (no key): about 5,000 characters a day for the bot's IP.
 
 ## Help detection
 
@@ -73,7 +84,8 @@ tickets or channels.
   current version, so only later releases are posted.
 - Regex rules use Go's RE2 engine, which can't hang on "catastrophic" patterns; patterns are also
   size-limited and checked before they're saved.
-- There's no `/translate`: every translation API needs a paid key or an account.
+- `/lune` and `/docs` read `releases.json` and `docs.json` from the website, so updating the site
+  (changelog, requirements, status, a maintenance `notice`, docs) updates the bot too.
 
 ## Building and testing
 

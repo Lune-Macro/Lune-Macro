@@ -26,21 +26,28 @@ type GuildConfig struct {
 
 	Logs LogConfig `json:"logs"`
 
-	Help        HelpConfig        `json:"help"`
-	Automod     AutomodConfig     `json:"automod"`
-	Regex       []RegexRule       `json:"regex"`
-	Aliases     []Alias           `json:"aliases"`
-	Welcome     WelcomeConfig     `json:"welcome"`
-	Mod         ModConfig         `json:"mod"`
-	FAQ         []FAQEntry        `json:"faq"`
-	Responses   []AutoResponder   `json:"autoresponders"`
-	Starboard   StarConfig        `json:"starboard"`
-	Stats       StatsConfig       `json:"stats"`
-	CmdPerms    map[string]string `json:"command_perms"` // command -> "everyone" | "staff" | "admin" | "off"
-	Cooldowns   map[string]int    `json:"cooldowns"`     // command -> seconds per user
-	UpdatesRole string            `json:"updates_role"`  // role pinged for new versions; /updates toggles it
-	InviteURL   string            `json:"invite_url"`    // for /invite
-	Ignored     Ignore            `json:"ignored"`       // channels/roles the bot ignores entirely (no detection, no automod, no commands)
+	Help          HelpConfig        `json:"help"`
+	Automod       AutomodConfig     `json:"automod"`
+	Regex         []RegexRule       `json:"regex"`
+	Aliases       []Alias           `json:"aliases"`
+	Welcome       WelcomeConfig     `json:"welcome"`
+	Mod           ModConfig         `json:"mod"`
+	FAQ           []FAQEntry        `json:"faq"`
+	Responses     []AutoResponder   `json:"autoresponders"`
+	CustomCmds    []CustomCommand   `json:"custom_commands"`
+	Starboard     StarConfig        `json:"starboard"`
+	Stats         StatsConfig       `json:"stats"`
+	CmdPerms      map[string]string `json:"command_perms"` // command -> "everyone" | "staff" | "admin" | "off"
+	Cooldowns     map[string]int    `json:"cooldowns"`     // command -> seconds per user
+	UpdatesRole   string            `json:"updates_role"`  // role pinged for new versions; /updates toggles it
+	InviteURL     string            `json:"invite_url"`    // for /invite
+	Security      SecurityConfig    `json:"security"`
+	Levels        LevelConfig       `json:"levels"`
+	Voice         VoiceConfig       `json:"voice"`
+	Counters      []Counter         `json:"counters"`
+	Milestones    MilestoneConfig   `json:"milestones"`
+	ReactionRoles []ReactionRole    `json:"reaction_roles"`
+	Ignored       Ignore            `json:"ignored"` // channels/roles the bot ignores entirely (no detection, no automod, no commands)
 }
 
 type Ignore struct {
@@ -56,6 +63,7 @@ type LogConfig struct {
 	Server     string `json:"server"`
 	Voice      string `json:"voice"`
 	Bot        string `json:"bot"`
+	Security   string `json:"security"`
 	Exclude    Ignore `json:"exclude"`
 }
 
@@ -126,21 +134,27 @@ type FAQEntry struct {
 }
 
 type AutoResponder struct {
-	ID       int    `json:"id"`
-	Trigger  string `json:"trigger"` // a word or phrase
-	Match    string `json:"match"`   // contains | exact | starts
-	Response string `json:"response"`
-	Enabled  bool   `json:"enabled"`
+	ID       int      `json:"id"`
+	Trigger  string   `json:"trigger"` // a word or phrase (or a regex with Match "regex")
+	Match    string   `json:"match"`   // contains | exact | starts | regex
+	Response string   `json:"response"`
+	Enabled  bool     `json:"enabled"`
+	Embed    bool     `json:"embed"`
+	Channels []string `json:"channels"` // only in these channels (empty = anywhere)
+	Cooldown int      `json:"cooldown"` // seconds per channel (0 = 30)
+	Delete   bool     `json:"delete"`   // delete the triggering message
 }
 
 // DefaultConfig is what a new server starts with. Nothing that posts publicly is on until the
 // channels it needs are set, except safe automod basics.
 func DefaultConfig() GuildConfig {
 	return GuildConfig{
-		Prefix:  ",",
-		Help:    HelpConfig{Enabled: true, CooldownS: 600, ChannelQuietS: 120, Version: 2, Sensitivity: sensNormal, Responses: map[string]string{}},
-		Automod: DefaultAutomod(),
-		Regex:   []RegexRule{},
+		Prefix:   ",",
+		Help:     HelpConfig{Enabled: true, CooldownS: 600, ChannelQuietS: 120, Version: 2, Sensitivity: sensNormal, Responses: map[string]string{}},
+		Automod:  DefaultAutomod(),
+		Security: DefaultSecurity(),
+		Levels:   LevelConfig{CooldownS: 60},
+		Regex:    []RegexRule{},
 		Welcome: WelcomeConfig{
 			Message:      "Welcome to **{server}**, {mention}! You're member #{count}.",
 			LeaveMessage: "**{user}** left the server.",
@@ -205,6 +219,10 @@ func (c *GuildConfig) fill() {
 		c.Welcome.YoungAction = "flag"
 	}
 	c.Automod.fill()
+	c.Security.fill()
+	if c.Levels.CooldownS == 0 {
+		c.Levels.CooldownS = 60
+	}
 }
 
 // configs caches every server's config; the database is the source of truth.
@@ -241,6 +259,12 @@ func (c *configs) edit(guild string, fn func(*GuildConfig) error) (GuildConfig, 
 	g.Aliases = append([]Alias(nil), g.Aliases...)
 	g.FAQ = append([]FAQEntry(nil), g.FAQ...)
 	g.Responses = append([]AutoResponder(nil), g.Responses...)
+	g.CustomCmds = append([]CustomCommand(nil), g.CustomCmds...)
+	g.Counters = append([]Counter(nil), g.Counters...)
+	g.ReactionRoles = append([]ReactionRole(nil), g.ReactionRoles...)
+	g.Levels.Rewards = append([]LevelReward(nil), g.Levels.Rewards...)
+	g.Levels.NoXP.Channels = append([]string(nil), g.Levels.NoXP.Channels...)
+	g.Levels.NoXP.Roles = append([]string(nil), g.Levels.NoXP.Roles...)
 	g.Help.Rules = append([]HelpRule(nil), g.Help.Rules...)
 	g.Help.Custom = append([]HelpPhrase(nil), g.Help.Custom...)
 	g.Help.Disabled = append([]string(nil), g.Help.Disabled...)
@@ -252,6 +276,13 @@ func (c *configs) edit(guild string, fn func(*GuildConfig) error) (GuildConfig, 
 	}
 	g.Help.Responses = hr
 	g.Automod.Rules = cloneRules(g.Automod.Rules)
+	g.Security.Trusted = append([]string(nil), g.Security.Trusted...)
+	g.Security.TrustedRoles = append([]string(nil), g.Security.TrustedRoles...)
+	sl := map[string]SecLimit{}
+	for k, v := range g.Security.Limits {
+		sl[k] = v
+	}
+	g.Security.Limits = sl
 	cp := map[string]string{}
 	for k, v := range g.CmdPerms {
 		cp[k] = v
