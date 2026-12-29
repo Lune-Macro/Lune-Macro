@@ -550,3 +550,35 @@ func callHandlers(b *Bot, ev any) {
 		}
 	}
 }
+
+func TestE2EForumChannels(t *testing.T) {
+	b, f := e2eBot(t)
+	// suggestions, bug reports and feedback all accept a forum: each item becomes its own post
+	_, _ = b.cfg.edit(guildID, func(g *GuildConfig) error {
+		g.SuggestChannel, g.BugChannel, g.FeedbackChannel = chanHelp, chanHelp, chanHelp
+		return nil
+	})
+	slash(b, userAlice, "suggest", opt("suggestion", "Add a forum test"))
+	posts := f.find("POST", "/channels/"+chanHelp+"/threads")
+	if len(posts) != 1 || !strings.Contains(posts[0].Raw, "Suggestion #1") || !strings.Contains(posts[0].Raw, "Add a forum test") {
+		t.Fatalf("no forum post for the suggestion:\n%s", f.dump())
+	}
+	var s Suggestion
+	_ = b.st.Get([]string{"suggestions", guildID}, Key(1), &s)
+	if s.Channel == chanHelp || s.Channel == "" || s.Message != s.Channel {
+		t.Fatalf("suggestion should point at its forum post: %+v", s)
+	}
+	f.reset()
+	b.bugSubmitted(&Ctx{B: b, S: b.S, Guild: guildID, Channel: chanGeneral, User: member(b, userAlice).User, Member: member(b, userAlice),
+		I: &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{ID: "1", AppID: botID, Token: "t", GuildID: guildID, Member: member(b, userAlice), Type: discordgo.InteractionModalSubmit}}},
+		nil, map[string]string{"title": "Crash on start", "desc": "d", "expected": "e", "actual": "a", "version": "v0.18.0"})
+	if p := f.find("POST", "/channels/"+chanHelp+"/threads"); len(p) != 1 || !strings.Contains(p[0].Raw, "Bug #1: Crash on start") {
+		t.Fatalf("no forum post for the bug:\n%s", f.dump())
+	}
+	// a staff status change edits the post's message, which lives in the post's own thread
+	var r BugReport
+	_ = b.st.Get([]string{"bugs", guildID}, Key(1), &r)
+	if r.Channel == chanHelp || r.Message != r.Channel {
+		t.Fatalf("bug should point at its forum post: %+v", r)
+	}
+}

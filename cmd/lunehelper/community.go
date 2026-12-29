@@ -78,7 +78,7 @@ func (b *Bot) communityCommands() []*Command {
 		e.Author = &discordgo.MessageEmbedAuthor{Name: c.User.Username, IconURL: c.User.AvatarURL("64")}
 		e.Footer = &discordgo.MessageEmbedFooter{Text: "User ID " + c.User.ID}
 		e.Timestamp = time.Now().Format(time.RFC3339)
-		if _, err := c.S.ChannelMessageSendEmbed(g.FeedbackChannel, e); err != nil {
+		if _, _, err := c.B.post(g.FeedbackChannel, trunc("Feedback from "+c.User.Username, 90), &discordgo.MessageSend{Embeds: []*discordgo.MessageEmbed{e}}); err != nil {
 			return friendlyErr(err)
 		}
 		return c.Ok("Thanks, staff will read it.")

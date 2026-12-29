@@ -44,12 +44,12 @@ var setupPages = []struct {
 		{"help", "Help channel (text or forum)", "forumtext", func(g *GuildConfig) []string { return ids(g.HelpChannel) }, func(g *GuildConfig, v []string) { g.HelpChannel = one(v) }},
 		{"getlune", "Download / install channel", "channel", func(g *GuildConfig) []string { return ids(g.GetLuneChannel) }, func(g *GuildConfig, v []string) { g.GetLuneChannel = one(v) }},
 		{"announce", "Announcements (and new Lune versions)", "channel", func(g *GuildConfig) []string { return ids(g.AnnounceChannel) }, func(g *GuildConfig, v []string) { g.AnnounceChannel = one(v) }},
-		{"suggest", "Suggestions (public)", "channel", func(g *GuildConfig) []string { return ids(g.SuggestChannel) }, func(g *GuildConfig, v []string) { g.SuggestChannel = one(v) }},
+		{"suggest", "Suggestions (text or forum)", "forumtext", func(g *GuildConfig) []string { return ids(g.SuggestChannel) }, func(g *GuildConfig, v []string) { g.SuggestChannel = one(v) }},
 	}},
 	{"Staff channels", "Private channels for staff.", []setupField{
 		{"staff", "Staff alerts (automod, raids)", "channel", func(g *GuildConfig) []string { return ids(g.StaffChannel) }, func(g *GuildConfig, v []string) { g.StaffChannel = one(v) }},
-		{"bugs", "Bug reports", "channel", func(g *GuildConfig) []string { return ids(g.BugChannel) }, func(g *GuildConfig, v []string) { g.BugChannel = one(v) }},
-		{"feedback", "Feedback", "channel", func(g *GuildConfig) []string { return ids(g.FeedbackChannel) }, func(g *GuildConfig, v []string) { g.FeedbackChannel = one(v) }},
+		{"bugs", "Bug reports (text or forum)", "forumtext", func(g *GuildConfig) []string { return ids(g.BugChannel) }, func(g *GuildConfig, v []string) { g.BugChannel = one(v) }},
+		{"feedback", "Feedback (text or forum)", "forumtext", func(g *GuildConfig) []string { return ids(g.FeedbackChannel) }, func(g *GuildConfig, v []string) { g.FeedbackChannel = one(v) }},
 		{"welcome", "Welcome messages", "channel", func(g *GuildConfig) []string { return ids(g.Welcome.Channel) }, func(g *GuildConfig, v []string) { g.Welcome.Channel = one(v) }},
 	}},
 	{"Logs", "One channel per kind of log (they can share a channel).", []setupField{

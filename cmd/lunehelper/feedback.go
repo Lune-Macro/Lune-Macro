@@ -84,18 +84,20 @@ func (b *Bot) postSuggestion(c *Ctx, text string) error {
 		return err
 	}
 	s := &Suggestion{ID: id, Author: c.User.ID, AuthorTag: c.User.Username, Text: trunc(text, 3500), Status: "open", Votes: map[string]int{}, Channel: g.SuggestChannel, At: time.Now().UTC()}
-	m, err := c.S.ChannelMessageSendComplex(g.SuggestChannel, &discordgo.MessageSend{Embeds: []*discordgo.MessageEmbed{suggestionEmbed(s)}, Components: suggestionButtons(s)})
+	ch, m, err := c.B.post(g.SuggestChannel, trunc(fmt.Sprintf("Suggestion #%d: %s", id, text), 90), &discordgo.MessageSend{Embeds: []*discordgo.MessageEmbed{suggestionEmbed(s)}, Components: suggestionButtons(s)})
 	if err != nil {
 		return friendlyErr(err)
 	}
-	s.Message = m.ID
+	s.Message, s.Channel = m.ID, ch
 	// a thread to discuss it in (fine if it can't be made)
-	_, _ = c.S.MessageThreadStartComplex(g.SuggestChannel, m.ID, &discordgo.ThreadStart{Name: trunc(fmt.Sprintf("Suggestion #%d: %s", id, text), 90), AutoArchiveDuration: 10080})
+	if ch == g.SuggestChannel { // a text channel: open a discussion thread on it (a forum post already is one)
+		_, _ = c.S.MessageThreadStartComplex(g.SuggestChannel, m.ID, &discordgo.ThreadStart{Name: trunc(fmt.Sprintf("Suggestion #%d: %s", id, text), 90), AutoArchiveDuration: 10080})
+	}
 	if err := c.B.st.Put([]string{"suggestions", c.Guild}, Key(id), s); err != nil {
 		return err
 	}
 	c.B.stat(c.Guild, "suggestions", 1)
-	return c.Ok(fmt.Sprintf("Posted suggestion #%d in <#%s>.", id, g.SuggestChannel))
+	return c.Ok(fmt.Sprintf("Posted suggestion #%d in <#%s>.", id, ch))
 }
 
 func (b *Bot) feedbackCommands() []*Command {
@@ -294,11 +296,11 @@ func (b *Bot) bugSubmitted(c *Ctx, args []string, f map[string]string) error {
 		}
 		return true
 	})
-	m, err := c.S.ChannelMessageSendComplex(g.BugChannel, &discordgo.MessageSend{Embeds: []*discordgo.MessageEmbed{bugEmbed(r)}, Components: bugMenu(r)})
+	ch, m, err := c.B.post(g.BugChannel, trunc(fmt.Sprintf("Bug #%d: %s", id, r.Title), 90), &discordgo.MessageSend{Embeds: []*discordgo.MessageEmbed{bugEmbed(r)}, Components: bugMenu(r)})
 	if err != nil {
 		return friendlyErr(err)
 	}
-	r.Message = m.ID
+	r.Message, r.Channel = m.ID, ch
 	if err := c.B.st.Put([]string{"bugs", c.Guild}, Key(id), r); err != nil {
 		return err
 	}
@@ -349,4 +351,29 @@ func similarity(a, b string) float64 {
 		}
 	}
 	return float64(shared) / float64(min(len(wa), len(wb)))
+}
+
+// post sends a message to a text channel, or, when the channel is a forum, starts a forum post
+// with it. It returns the channel the message is in (the new post's thread, for a forum).
+func (b *Bot) post(channel, title string, msg *discordgo.MessageSend) (string, *discordgo.Message, error) {
+	ch, err := b.S.State.Channel(channel)
+	if err != nil {
+		ch, err = b.S.Channel(channel)
+	}
+	if err == nil && ch.Type == discordgo.ChannelTypeGuildForum {
+		if title == "" {
+			title = "New post"
+		}
+		th, err := b.S.ForumThreadStartComplex(channel, &discordgo.ThreadStart{Name: title, AutoArchiveDuration: 10080}, msg)
+		if err != nil {
+			return "", nil, err
+		}
+		// a forum post's first message has the same ID as the post
+		return th.ID, &discordgo.Message{ID: th.ID, ChannelID: th.ID}, nil
+	}
+	m, err := b.S.ChannelMessageSendComplex(channel, msg)
+	if err != nil {
+		return "", nil, err
+	}
+	return channel, m, nil
 }
