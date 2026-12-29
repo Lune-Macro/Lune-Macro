@@ -129,10 +129,16 @@ func (b *bot) readQuests(givers []quests.Giver) map[quests.Giver]quests.Quest {
 	if missing > 0 { // something isn't pinned: read the full menu
 		opened := false
 		if !open {
-			b.clickMenu(85)
-			_ = b.sleep(700 * time.Millisecond)
-			b.logShot = b.grab(0, 0, b.e.Rect.W, b.e.Rect.H)
-			open, opened = menuOpen(b.listLines()), true
+			// another menu (Bees, Settings...) may already be open, and a click on a button right
+			// after the camera stops can be missed, so try a few times
+			for try := 0; try < 3 && !open; try++ {
+				b.clickMenu(85)
+				_ = b.sleep(700 * time.Millisecond)
+				b.logShot = b.grab(0, 0, b.e.Rect.W, b.e.Rect.H)
+				ls := b.listLines()
+				// the title can be missed by OCR: more quests showing than were pinned means it's open too
+				open, opened = menuOpen(ls) || len(quests.ParseMenu(ls)) > len(quests.ParseMenu(lines)), true
+			}
 		}
 		if open {
 			for g, q := range b.readMenu() {

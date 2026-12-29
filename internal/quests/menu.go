@@ -109,6 +109,7 @@ func ParseMenu(lines []string) []MenuQuest {
 	var out []MenuQuest
 	var cur *MenuQuest
 	buf := ""
+	noProgress := -1 // index of the last goal read without its progress
 	flush := func() { buf = "" }
 	for _, raw := range lines {
 		line := strings.TrimSpace(reSpaces.ReplaceAllString(reNoise.ReplaceAllString(raw, " "), " "))
@@ -119,10 +120,21 @@ func ParseMenu(lines []string) []MenuQuest {
 			g, name := giverOf(hl)
 			out = append(out, MenuQuest{Header: hl, Giver: g, Name: name})
 			cur = &out[len(out)-1]
+			noProgress = -1
 			continue
 		}
 		if cur == nil {
 			continue // text above the first quest (the menu's title, the world behind)
+		}
+		// a new goal starting while the last one never showed its progress (some goals have none, or
+		// OCR missed it): the buffered text is a goal of its own. It counts as not done, so Lune still
+		// works on it; a later read with its progress showing corrects that.
+		if buf != "" && startsWithVerb(line) {
+			text := strings.TrimSpace(strings.TrimRight(buf, "."))
+			k, where := Classify(text)
+			cur.Goals = append(cur.Goals, Goal{Text: text + ".", Kind: k, Where: where, State: Incomplete})
+			noProgress = len(cur.Goals) - 1
+			buf = ""
 		}
 		buf = strings.TrimSpace(buf + " " + line)
 		// one line can hold the end of a goal and the start of the next
@@ -136,8 +148,10 @@ func ParseMenu(lines []string) []MenuQuest {
 			if text != "" {
 				k, where := Classify(text)
 				cur.Goals = append(cur.Goals, Goal{Text: text + ".", Kind: k, Where: where, State: progressState(m)})
-			} else if len(cur.Goals) > 0 && cur.Goals[len(cur.Goals)-1].State == Unknown {
-				cur.Goals[len(cur.Goals)-1].State = progressState(m)
+				noProgress = -1
+			} else if len(cur.Goals) > 0 && (cur.Goals[len(cur.Goals)-1].State == Unknown || noProgress == len(cur.Goals)-1) {
+				cur.Goals[len(cur.Goals)-1].State = progressState(m) // progress on a line of its own
+				noProgress = -1
 			}
 			buf = strings.TrimSpace(buf[loc[1]:])
 		}

@@ -107,3 +107,30 @@ func TestParseHeaderBoxes(t *testing.T) {
 		t.Fatalf("%+v", mq)
 	}
 }
+
+// Goals that show no progress of their own must not be glued onto the next goal (Tickle The Wind,
+// read from the pinned list, came out as one goal holding all three and was left to the player).
+func TestParseMenuGoalsWithoutProgress(t *testing.T) {
+	got := MenuToQuests(ParseMenu([]string{
+		"Tickle The Wind",
+		"Collect Pollen from the Mountain Top Field.",
+		"Collect Pollen from the Dandelion Field.",
+		"Collect 500 Tokens from Wild Windy Bee. 12/500",
+	}))
+	q, ok := got[Spirit]
+	if !ok || len(q.Goals) != 3 {
+		t.Fatalf("want 3 Spirit goals, got %+v", got)
+	}
+	if q.Goals[0].Kind != Collect || q.Goals[0].Where != "Mountain Top" || q.Goals[0].State != Incomplete {
+		t.Errorf("goal 1: %+v", q.Goals[0])
+	}
+	if q.Goals[1].Kind != Collect || q.Goals[1].Where != "Dandelion" {
+		t.Errorf("goal 2: %+v", q.Goals[1])
+	}
+	if q.Goals[2].Kind != Manual || q.Goals[2].State != Incomplete {
+		t.Errorf("goal 3: %+v", q.Goals[2])
+	}
+	if q.OnlyManualLeft() {
+		t.Error("the pollen goals are Lune's, so it isn't only manual goals left")
+	}
+}
