@@ -44,19 +44,19 @@ async def main():
       return ph
 
     # ---- fixed layout ----
-    ck('fixed order: Macro, Current setup, Notifications, About', await order() == ['status', 'setup', 'notes', 'welcome'])
+    ck('Home has Current setup then About', await order() == ['setup', 'welcome'])
     ck('no drag handles, pins or columns', await pg.evaluate('!document.querySelector(".hs-grip,.hs-pin,.hsec-ph,#home-pins")'))
-    ck('no honey row on the Macro panel', await pg.evaluate('!document.querySelector("#m-honey,.sp-metrics")'))
+    ck('no Macro panel, notifications or bell', await pg.evaluate('!document.querySelector("#m-honey,.sp-metrics,#status-panel,#nt-list,#nt-bell,.hsec[data-hs=status],.hsec[data-hs=notes]")'))
     # an old saved drag-and-drop layout is ignored
     await pg.evaluate('(()=>{const S=JSON.parse(sessionStorage.mock);(S.data||={}).home=JSON.stringify({order:["welcome","notes","setup","status"],pinned:["notes"],cols:2});sessionStorage.mock=JSON.stringify(S)})()')
     await pg.reload(); await pg.wait_for_timeout(1100)
-    ck('old saved layout ignored', await order() == ['status', 'setup', 'notes', 'welcome'])
+    ck('old saved layout ignored', await order() == ['setup', 'welcome'])
     await pg.click('.hsec[data-hs="setup"] .hs-more'); await pg.click('.lu-menu button:has-text("Hide this section")'); await pg.wait_for_timeout(150)
     ck('hide a section', await pg.is_hidden('.hsec[data-hs="setup"]') and 'Current setup' in await pg.inner_text('#home-hidden'))
     await reload()
     ck('hidden kept after restart', await pg.is_hidden('.hsec[data-hs="setup"]'))
     await pg.click('#home-hidden [data-show="setup"]'); await pg.wait_for_timeout(150)
-    ck('show it again, back in its place', await pg.is_visible('.hsec[data-hs="setup"]') and await order() == ['status', 'setup', 'notes', 'welcome'])
+    ck('show it again, back in its place', await pg.is_visible('.hsec[data-hs="setup"]') and await order() == ['setup', 'welcome'])
 
     # ---- 3. status bar ----
     vis_items = lambda sel='#sbar': pg.evaluate(f'[...document.querySelector("{sel}").querySelectorAll(".si")].filter(e=>!e.hidden).map(e=>e.dataset.si)')
@@ -87,63 +87,25 @@ async def main():
     await reload()
     ck('status bar kept after restart', await vis_items() == ['state', 'field', 'mode', 'profile', 'runtime'] and await pg.evaluate('document.getElementById("sbar").classList.contains("compact")'))
 
-    # ---- 5. macro states ----
+    # ---- 5. macro states (status bar) ----
     async def state(s, why=''):
       await pg.evaluate(f'window.__emit("state", {json.dumps(s)}, {json.dumps(why)})'); await pg.wait_for_timeout(60)
-      return {'hero': await pg.inner_text('#hero-title'), 'bar': await pg.inner_text('#state-text'), 'sub': await pg.inner_text('#hero-sub'),
+      lab = lambda b: pg.evaluate(f'document.querySelector("#{b} span").textContent')
+      return {'bar': await pg.inner_text('#state-text'), 'tip': await pg.evaluate('document.querySelector("#sbar [data-si=state]").title'),
               'start': await pg.is_disabled('#b-start'), 'stop': await pg.is_disabled('#b-stop'), 'pause': await pg.is_disabled('#b-pause'),
-              'ic': await pg.evaluate('document.getElementById("st-ic").className'), 'herobtn': await pg.inner_text('#hero-start'), 'heroStop': await pg.is_visible('#hero-stop')}
-    s = await state('starting'); ck('starting: label, spinner, only stop', s['hero'] == s['bar'] == 'Starting…' and 'starting' in s['ic'] and s['start'] and not s['stop'] and s['pause'])
-    s = await state('running'); ck('running', s['hero'] == s['bar'] == 'Running' and not s['pause'] and not s['stop'] and s['start'] and s['herobtn'] == 'Pause')
-    s = await state('paused'); ck('paused', s['bar'] == 'Paused' and not s['start'] and s['herobtn'] == 'Resume')
-    s = await state('running'); ck('resumed', s['bar'] == 'Running')
+              'startL': await lab('b-start'), 'pauseL': await lab('b-pause'), 'ic': await pg.evaluate('document.getElementById("st-ic").className')}
+    s = await state('starting'); ck('starting: label, spinner, only stop', s['bar'] == 'Starting…' and 'starting' in s['ic'] and s['start'] and not s['stop'] and s['pause'])
+    s = await state('running'); ck('running: pause + stop', s['bar'] == 'Running' and not s['pause'] and not s['stop'] and s['start'] and s['pauseL'] == 'Pause')
+    s = await state('paused'); ck('paused: one Resume (F2), Start not a second Resume', s['bar'] == 'Paused' and s['pauseL'] == 'Resume' and not s['pause'] and s['start'] and s['startL'] == 'Start')
+    s = await state('running'); ck('resumed', s['bar'] == 'Running' and s['pauseL'] == 'Pause')
     s = await state('stopping'); ck('stopping: nothing to press', s['bar'] == 'Stopping…' and s['start'] and s['stop'] and s['pause'] and 'stopping' in s['ic'])
-    s = await state('stopped'); ck('stopped', s['bar'] == 'Stopped' and not s['start'] and s['stop'] and not s['heroStop'])
+    s = await state('stopped'); ck('stopped', s['bar'] == 'Stopped' and not s['start'] and s['stop'] and s['pause'])
     s = await state('starting'); s = await state('error', "Roblox isn't open. Open Bee Swarm Simulator and press Start again.")
-    ck('error: message shown, warning icon, start again + dismiss', s['bar'] == 'Error' and "Roblox isn't open" in s['sub'] and 'error' in s['ic'] and s['herobtn'] == 'Start again' and s['heroStop'] and await pg.inner_text('#hero-stop') == 'Dismiss' and not s['start'])
-    ck('home and status bar agree', s['hero'] == s['bar'])
-    await pg.click('#hero-stop'); await pg.wait_for_timeout(50)
-    ck('dismiss calls Stop (engine clears the error)', 'Stop' in await pg.evaluate('JSON.parse(sessionStorage.mock).calls.join(",")'))
+    ck('error: label, icon, reason in tooltip and a toast, Start again', s['bar'] == 'Error' and "Roblox isn't open" in s['tip'] and 'error' in s['ic'] and s['startL'] == 'Start again' and not s['start'] and "Roblox isn't open" in await pg.evaluate('document.body.innerText'))
+    await pg.click('#sbar [data-si="state"]'); await pg.wait_for_timeout(100)
+    ck('clicking the error opens the log', await pg.evaluate('document.querySelector(".page.on").dataset.sub') == 'log')
+    await pg.evaluate('LuneApp.showTab("overview","dashboard")')
     await state('stopped')
-
-    # ---- 4. notifications ----
-    log = lambda k, t: pg.evaluate(f'window.__emit("log", {json.dumps(k)}, "19:30:00", {json.dumps(t)})')
-    await pg.click('#nt-clear') if await pg.is_enabled('#nt-clear') else None
-    if await pg.is_visible('#dlg-ok'): await pg.click('#dlg-ok')
-    await log('info', 'Resetting character (try 1)')
-    await log('warn', "Couldn't open the Quest Menu (no title), so only pinned quests are used.")
-    await log('error', "Roblox closed. Stopping.")
-    await log('done', "Gathered in Pine Tree for 10m0s (time limit)")
-    await log('done', "Gathered in Pine Tree for 10m12s (time limit)")
-    await log('warn', "Something odd happened 42 times")
-    await pg.wait_for_timeout(200)
-    items = await pg.evaluate('LuneHome.notes.items.map(x=>[x.kind,x.count])')
-    ck('info logs skipped, warn/error/done kept', len(items) == 4 and ['info', 2] in items)
-    ck('duplicates merged with a count', '2 times' in await pg.inner_text('#nt-list'))
-    lt = await pg.inner_text('#nt-list'); ck('kinds labelled, not colour only', all(w in lt for w in ['Error', 'Warning', 'Info']))
-    ck('unread badge', await pg.inner_text('#nt-badge') == '4')
-    await pg.click('#nt-filter [data-f="error"]'); ck('filter errors', (await pg.inner_text('#nt-list')).count('Roblox closed') == 1 and 'Gathered' not in await pg.inner_text('#nt-list'))
-    await pg.click('#nt-filter [data-f="all"]')
-    await pg.click('.nt-row:has-text("Quest Menu") .nt-main'); await pg.wait_for_timeout(150)
-    ck('click opens the relevant page (Quests)', await pg.evaluate('document.querySelector(".page.on").dataset.sub') == 'quests')
-    await pg.evaluate('LuneApp.showTab("overview","dashboard")')
-    await pg.click('.nt-row:has-text("odd happened") .nt-main'); await pg.wait_for_timeout(150)
-    ck('click opens the log entry', await pg.evaluate('document.querySelector(".page.on").dataset.sub') == 'log' and 'odd happened' in await pg.input_value('#log-q'))
-    await pg.fill('#log-q', ''); await pg.dispatch_event('#log-q', 'input')
-    await pg.evaluate('LuneApp.showTab("overview","dashboard")')
-    ck('opened ones marked read', await pg.inner_text('#nt-badge') == '2')
-    await pg.click('.nt-row:has-text("Roblox closed") .nt-del'); await pg.wait_for_timeout(100)
-    ck('delete one', 'Roblox closed' not in await pg.inner_text('#nt-list'))
-    await reload()
-    ck('history kept after restart', len(await pg.evaluate('LuneHome.notes.items')) == 3 and '2 times' in await pg.inner_text('#nt-list'))
-    await pg.evaluate('for (let i=0;i<220;i++) window.__emit("log","warn","19:40:00","Unique warning number "+String.fromCharCode(65+i%26)+String.fromCharCode(65+Math.floor(i/26)))')
-    await pg.wait_for_timeout(200)
-    ck('history capped at 150', len(await pg.evaluate('LuneHome.notes.items')) == 150)
-    await pg.click('#nt-bell'); await pg.wait_for_timeout(400)
-    ck('bell goes to the notifications', await pg.evaluate('document.querySelector(".page.on").dataset.sub') == 'dashboard')
-    await pg.click('#nt-clear'); ck('clear asks first', await pg.is_visible('#dlg-ok'))
-    await pg.click('#dlg-ok'); await pg.wait_for_timeout(150)
-    ck('clear history', len(await pg.evaluate('LuneHome.notes.items')) == 0 and 'No notifications yet' in await pg.inner_text('#nt-list') and await pg.is_hidden('#nt-badge'))
 
     # ---- 6. welcome message ----
     ck('default welcome with working page links', 'Gathering and quests are here' in await pg.inner_text('#wm-text') and await pg.locator('#wm-text a[data-go="macro/gather"]').count() == 1)
@@ -170,7 +132,6 @@ async def main():
 
     # ---- sizes and scaling ----
     lay = []
-    await pg.evaluate('for(let i=0;i<5;i++) window.__emit("log","warn","19:50:00","A fairly long warning about something the macro noticed while gathering in the Mountain Top field, number "+i)')
     for (w, h) in [(880, 560), (1024, 640), (1180, 720), (1600, 900)]:
       for scale in [100, 125, 150]:
         await pg.set_viewport_size({'width': w, 'height': h}); await pg.evaluate(f'document.documentElement.style.setProperty("--ui", {scale / 100})'); await pg.wait_for_timeout(120)

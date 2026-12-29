@@ -16,7 +16,7 @@ async def main():
     await pg.evaluate('__emit("state","running")'); await pg.wait_for_timeout(50)
     check('running: start disabled, pause enabled', await pg.evaluate('b_start=document.getElementById("b-start").disabled && !document.getElementById("b-pause").disabled'))
     await pg.evaluate('__emit("state","paused")'); await pg.wait_for_timeout(50)
-    check('paused: buttons say Resume', await pg.inner_text('#b-pause span')=='Resume' and await pg.inner_text('#hero-start')=='Resume')
+    check('paused: Pause says Resume, Start stays Start', await pg.inner_text('#b-pause span')=='Resume' and await pg.inner_text('#b-start span')=='Start' and await pg.is_disabled('#b-start'))
     await pg.evaluate('__emit("state","stopped")')
     # --- hotkeys
     await go('settings','hotkeys'); await pg.select_option('select[data-path="hotkeys.start"]','F2'); await pg.wait_for_timeout(500)
@@ -90,7 +90,7 @@ async def main():
     await pg.fill('#log-q',''); await pg.click('#log-copy'); await pg.wait_for_timeout(200)
     clip=await pg.evaluate('navigator.clipboard.readText().catch(()=>window.__clip)'); check('log copy', 'Roblox closed' in (clip or ''))
     await pg.click('#log-export'); await pg.wait_for_timeout(200); m=await mock(); check('log export', '[ERROR] Roblox closed' in m['saved'][-1]['content'])
-    await go('overview','dashboard'); check('dashboard shows errors', await pg.is_visible('#sp-errors') and 'Roblox closed' in await pg.inner_text('#sp-errors'))
+    await go('overview','log'); await pg.select_option('#log-lvl','error'); check('errors filter in the log', 'Roblox closed' in await pg.inner_text('#log')); await pg.select_option('#log-lvl','')
     await pg.evaluate('LuneApp.cfg.settings.log_limit=200'); await pg.evaluate('for(let i=0;i<450;i++) __emit("log","info","12:01:00","line "+i)')
     await go('overview','log'); check('log capped', await pg.evaluate('document.querySelectorAll("#log > div").length')<=200)
     await pg.click('#clear'); await pg.click('#dlg-ok'); await pg.wait_for_timeout(150); check('log clear', 'Nothing logged' in await pg.inner_text('#log'))

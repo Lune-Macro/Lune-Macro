@@ -1,12 +1,12 @@
-// Lune Home page: fixed sections (each can be hidden), a customizable status bar, notification history
-// and an editable welcome message. Saved with Lune's data store ("home" and "notifications" in
-// %APPDATA%\Lune\tracker), so everything comes back after a restart.
+// Lune Home page: Current setup and an editable welcome message (each can be hidden), plus the
+// customizable status bar at the bottom. Saved with Lune's data store ("home" in
+// %APPDATA%\Lune\tracker), so it comes back after a restart.
 (() => {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const A = () => (window.go && window.go.main && window.go.main.App) || null;
   const UI = () => window.LuneUI;
-  const SECTIONS = ["status", "setup", "notes", "welcome"];
+  const SECTIONS = ["setup", "welcome"];
   const SI = ["state", "field", "profile", "mode", "runtime", "quests"];
   const SI_NAMES = { state: "Macro status", field: "Current field", profile: "Active profile", mode: "Macro mode", runtime: "Session runtime", quests: "Quest selection" };
   const DEFAULT_WELCOME = "**Gathering and quests are here.** Lune resets to your hive, follows your quests, gathers in your fields with Natro Macro's paths and patterns, and makes honey, sending Discord updates as it goes. AI token chasing comes next.\nNew to it? Check your setup under [Tools](lune:overview/tools) and the [Gather](lune:macro/gather) page first.";
@@ -16,8 +16,7 @@
     welcome: { text: null },
   });
   let H = defaults();
-  let N = { v: 1, items: [], filter: "all" };
-  const S = { ready: false, saveH: null, saveN: null, field: "", fieldWhy: "" };
+  const S = { ready: false, saveH: null, field: "", fieldWhy: "" };
 
   // ---------- storage ----------
   async function loadDoc(name) {
@@ -30,11 +29,9 @@
     try { await A().DataSave(name, json); } catch (e) { UI() && UI().toast("Couldn't save the Home page: " + e, true); }
   }
   const saveHome = () => { clearTimeout(S.saveH); S.saveH = setTimeout(() => { S.saveH = null; saveDoc("home", H); }, 250); };
-  const saveNotes = () => { clearTimeout(S.saveN); S.saveN = setTimeout(() => { S.saveN = null; saveDoc("notifications", N); }, 400); };
   async function flush() {
     const j = [];
     if (S.saveH) { clearTimeout(S.saveH); S.saveH = null; j.push(saveDoc("home", H)); }
-    if (S.saveN) { clearTimeout(S.saveN); S.saveN = null; j.push(saveDoc("notifications", N)); }
     await Promise.all(j);
   }
   // keep only known ids, each once, and add any new sections at the end
@@ -166,86 +163,6 @@
     draw();
   }
 
-  // ---------- notifications ----------
-  // Warnings, errors and finished steps ("done") from Lune's log become notifications. The same
-  // message again (numbers aside) bumps the existing one instead of adding a copy.
-  const KIND = { error: "error", warn: "warn", done: "info" };
-  const LIMIT = 150, MAX_AGE = 14 * 864e5;
-  const norm = (t) => String(t).toLowerCase().replace(/\d+([.,:]\d+)*/g, "#").replace(/\s+/g, " ").trim().slice(0, 160);
-  function destFor(text) {
-    const t = text.toLowerCase();
-    if (/quest/.test(t)) return { tab: "macro", sub: "quests", label: "Quests" };
-    if (/roblox (isn't open|not found|closed)|ocr|find roblox/.test(t)) return { tab: "overview", sub: "tools", label: "Tools" };
-    if (/webhook|discord/.test(t)) return { tab: "settings", sub: "notify", label: "Notifications settings" };
-    if (/pattern|sprinkler|gather field|no gather field/.test(t)) return { tab: "macro", sub: "gather", label: "Gather" };
-    if (/backup/.test(t)) return { tab: "settings", sub: "data", label: "Data" };
-    if (/honey/.test(t)) return { tab: "overview", sub: "dashboard", label: "Dashboard" };
-    return { tab: "overview", sub: "log", label: "Log" };
-  }
-  function addNote(kind, text, time) {
-    const k = KIND[kind];
-    if (!k || !text || !S.ready) return; // before the saved history loads, init() replays these
-    text = String(text).split("\n")[0].slice(0, 300); // stack traces stay in the log
-    const key = k + "|" + norm(text), now = Date.now();
-    const old = N.items.find((x) => x.key === key && now - x.at < 6 * 36e5);
-    if (old) {
-      old.count = (old.count || 1) + 1; old.at = now; old.text = text; old.logTime = time; old.read = false;
-      N.items = [old, ...N.items.filter((x) => x !== old)];
-    } else {
-      N.items.unshift({ id: now.toString(36) + Math.random().toString(36).slice(2, 6), key, kind: k, text, at: now, logTime: time, count: 1, read: false, dest: destFor(text) });
-    }
-    prune(); saveNotes(); renderNotes();
-  }
-  function prune() {
-    const now = Date.now();
-    N.items = N.items.filter((x) => now - x.at < MAX_AGE).slice(0, LIMIT);
-  }
-  function when(ms) {
-    const d = new Date(ms), now = new Date(), mins = Math.round((now - d) / 6e4);
-    if (mins < 1) return "just now";
-    if (mins < 60) return mins + " min ago";
-    const sameDay = d.toDateString() === now.toDateString();
-    return (sameDay ? "" : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " ") + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  }
-  const KLABEL = { info: "Info", warn: "Warning", error: "Error" };
-  function renderNotes() {
-    const list = $("nt-list"); if (!list) return;
-    const f = N.filter || "all", shown = N.items.filter((x) => f === "all" || x.kind === f);
-    document.querySelectorAll("#nt-filter button").forEach((b) => b.classList.toggle("on", b.dataset.f === f));
-    list.innerHTML = shown.length ? shown.map((x) => `<div class="nt-row ${x.kind} ${x.read ? "" : "unread"}" data-id="${x.id}">
-        <button class="nt-main" title="Open ${esc(x.dest.label)}"><span class="nt-ic" aria-hidden="true">${x.kind === "error" ? "✕" : x.kind === "warn" ? "!" : "i"}</span>
-        <span class="nt-body"><span class="nt-text">${esc(x.text)}</span><span class="nt-meta"><b class="nt-k">${KLABEL[x.kind]}</b> · ${when(x.at)}${x.count > 1 ? ` · ${x.count} times` : ""} · ${esc(x.dest.label)}</span></span></button>
-        <button class="ib nt-del" title="Delete"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>`).join("")
-      : `<p class="nt-empty">${N.items.length ? "Nothing of this kind." : "No notifications yet. Warnings, errors and finished steps from the macro show up here."}</p>`;
-    list.querySelectorAll(".nt-row").forEach((row) => {
-      const x = N.items.find((y) => y.id === row.dataset.id);
-      row.querySelector(".nt-main").onclick = () => openNote(x);
-      row.querySelector(".nt-del").onclick = () => { N.items = N.items.filter((y) => y !== x); saveNotes(); renderNotes(); };
-    });
-    const unread = N.items.filter((x) => !x.read).length;
-    const badge = $("nt-badge");
-    badge.hidden = !unread; badge.textContent = unread > 99 ? "99+" : String(unread);
-    $("nt-bell").title = unread ? `${unread} unread notification${unread > 1 ? "s" : ""}` : "Notifications";
-    $("nt-clear").disabled = !N.items.length;
-    $("nt-read").disabled = !unread;
-  }
-  function openNote(x) {
-    x.read = true; saveNotes(); renderNotes();
-    const d = x.dest || { tab: "overview", sub: "log" };
-    window.LuneApp.showTab(d.tab, d.sub);
-    if (d.tab === "overview" && d.sub === "log") { // show that line in the log
-      const q = $("log-q");
-      if (q) { q.value = x.text.slice(0, 60); q.dispatchEvent(new Event("input")); }
-    }
-  }
-  function openBell() {
-    window.LuneApp.showTab("overview", "dashboard");
-    if (H.hidden.includes("notes")) { H.hidden = H.hidden.filter((x) => x !== "notes"); saveHome(); layout(); }
-    const sec = secEl("notes");
-    sec.scrollIntoView({ block: "start", behavior: "smooth" });
-    sec.classList.add("flash"); setTimeout(() => sec.classList.remove("flash"), 900);
-  }
-
   // ---------- welcome message ----------
   // Shown with light formatting: **bold**, *italic*, [text](https://…) and [text](lune:tab/sub).
   function md(text) {
@@ -271,13 +188,8 @@
     buildHeaders();
     $("home-custom").onclick = (e) => customize(e.currentTarget);
     $("sbar-edit").onclick = statusDialog;
-    $("nt-bell").onclick = openBell;
-    $("nt-filter").querySelectorAll("button").forEach((b) => (b.onclick = () => { N.filter = b.dataset.f; saveNotes(); renderNotes(); }));
-    $("nt-read").onclick = () => { N.items.forEach((x) => (x.read = true)); saveNotes(); renderNotes(); };
-    $("nt-clear").onclick = async () => {
-      if (!(await UI().ask({ title: "Clear all notifications?", text: `Deletes all ${N.items.length} from the history. The log isn't touched.`, ok: "Clear", danger: true }))) return;
-      N.items = []; saveNotes(); renderNotes();
-    };
+    // an error in the status bar opens the log, where the whole message is
+    document.querySelector('#sbar [data-si="state"]').onclick = () => { if (window.arc && window.arc.state === "error") window.LuneApp.showTab("overview", "log"); };
     $("wm-edit").onclick = () => editWelcome(true);
     $("wm-cancel").onclick = () => editWelcome(false);
     $("wm-save").onclick = () => {
@@ -285,24 +197,15 @@
       H.welcome.text = v === DEFAULT_WELCOME ? null : v; saveHome(); renderWelcome(); editWelcome(false);
     };
     $("wm-reset").onclick = () => { H.welcome.text = null; saveHome(); renderWelcome(); editWelcome(false); UI().toast("Welcome message reset"); };
-    document.addEventListener("lune-log", (e) => addNote(e.detail.kind, e.detail.text, e.detail.time));
     document.addEventListener("lune-state", () => renderStatus());
     document.addEventListener("lune-config", () => renderStatus());
     document.addEventListener("lune-field", (e) => { S.field = e.detail.field || ""; S.fieldWhy = e.detail.why || ""; renderStatus(); });
-    setInterval(() => { if (S.ready && N.items.length) renderNotes(); }, 60000); // "3 min ago" stays true
   }
   async function init() {
     H = fixHome(await loadDoc("home"));
-    const n = await loadDoc("notifications");
-    N = { v: 1, items: Array.isArray(n.items) ? n.items.filter((x) => x && x.id && x.text && KLABEL[x.kind]) : [], filter: ["all", "info", "warn", "error"].includes(n.filter) ? n.filter : "all" };
-    // anything logged before the saved history loaded
-    const pending = S.pending || []; S.pending = null;
-    prune();
     S.ready = true;
-    for (const p of pending) addNote(p.kind, p.text, p.time);
-    layout(); renderStatus(); renderNotes(); renderWelcome();
+    layout(); renderStatus(); renderWelcome();
   }
-  document.addEventListener("lune-log", (e) => { if (!S.ready) (S.pending ||= []).push(e.detail); }, true);
-  window.LuneHome = { flush, init, get data() { return H; }, get notes() { return N; }, addNote, renderStatus };
+  window.LuneHome = { flush, init, get data() { return H; }, renderStatus };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire); else wire();
 })();

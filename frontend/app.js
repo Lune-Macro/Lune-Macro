@@ -58,6 +58,7 @@ function renderLog() {
 }
 function renderErrors() {
   const el = $id("sp-errors");
+  if (!el) return;
   const last = [...LOG.lines].reverse().find((l) => l.kind === "error");
   el.hidden = !LOG.errors;
   if (LOG.errors) el.innerHTML = `<b>${LOG.errors} error${LOG.errors > 1 ? "s" : ""} this session.</b> Latest: ${escH(last ? last.text : "")} <a href="#" data-go="overview/log">Open log</a>`;
@@ -83,42 +84,37 @@ const app = {
   state: "stopped",
   why: "",
   // The engine's real state (engine.State): starting, running, paused, stopping, stopped, error.
-  // The Home panel and the status bar both show it from here, so they can't disagree.
+  // The status bar at the bottom shows it from here.
   setState(s, why) {
     const known = ["stopped", "starting", "running", "paused", "stopping", "error"];
     if (!known.includes(s)) s = "stopped";
+    const prevState = app.state;
     app.state = s; app.why = s === "error" ? String(why || "The macro stopped on an error.") : "";
     timer(s === "starting" ? "stopped" : s === "stopping" || s === "error" ? "stopped" : s);
     const names = { stopped: "Stopped", starting: "Starting…", running: "Running", paused: "Paused", stopping: "Stopping…", error: "Error" };
     const hk = cfg ? cfg.hotkeys : { start: "F1", pause: "F2", stop: "F3" };
-    for (const id of ["dot", "hero-dot"]) $id(id).className = "dot " + s;
+    $id("dot").className = "dot " + s;
     $id("st-ic").className = "st-ic " + s;
-    $id("state-text").textContent = names[s];
-    $id("state-text").title = s === "error" ? app.why : "";
-    $id("hero-title").textContent = names[s];
-    const sub = {
+    const tip = {
       running: `Running. ${hk.pause} pauses, ${hk.stop} stops.`,
-      paused: `Paused. Press ${hk.pause} or Resume to continue.`,
+      paused: `Paused. ${hk.pause} resumes, ${hk.stop} stops.`,
       starting: "Finding Roblox and getting ready…",
       stopping: "Letting go of keys and saving your honey…",
-      error: app.why,
+      error: app.why + " (click to open the log)",
       stopped: `Press Start or ${hk.start} with Bee Swarm open.`,
     }[s];
-    const hs = $id("hero-sub"); hs.textContent = sub; hs.classList.toggle("err", s === "error");
-    $id("status-panel") && $id("status-panel").classList.toggle("is-error", s === "error");
-    const hb = $id("hero-start"), stop = $id("hero-stop");
-    hb.textContent = s === "running" ? "Pause" : s === "paused" ? "Resume" : s === "error" ? "Start again" : "Start";
-    hb.disabled = s === "starting" || s === "stopping";
-    hb.onclick = () => api() && (s === "running" || s === "paused" ? api().Pause() : api().Start());
-    stop.hidden = s === "stopped";
-    stop.textContent = s === "error" ? "Dismiss" : "Stop";
-    stop.disabled = s === "stopping";
+    const stx = $id("state-text");
+    stx.textContent = names[s];
+    stx.parentElement.title = tip;
+    stx.parentElement.classList.toggle("err", s === "error");
+    if (s === "error" && prevState !== "error") toast(app.why, true);
+    // one button per action: Start (F1) only starts, Pause (F2) pauses and resumes, Stop (F3) stops
     const idle = s === "stopped" || s === "error";
+    $id("b-start").disabled = !idle;
+    $id("b-start").querySelector("span").textContent = s === "error" ? "Start again" : "Start";
     $id("b-pause").disabled = !(s === "running" || s === "paused");
-    $id("b-stop").disabled = idle || s === "stopping";
-    $id("b-start").disabled = !(idle || s === "paused");
-    $id("b-start").querySelector("span").textContent = s === "paused" ? "Resume" : "Start";
     $id("b-pause").querySelector("span").textContent = s === "paused" ? "Resume" : "Pause";
+    $id("b-stop").disabled = idle || s === "stopping";
     document.dispatchEvent(new CustomEvent("lune-state", { detail: { state: s, why: app.why } }));
   },
 };
@@ -543,7 +539,6 @@ async function init() {
   $id("b-start").onclick = () => api() && api().Start();
   $id("b-pause").onclick = () => api() && api().Pause();
   $id("b-stop").onclick = () => api() && api().Stop();
-  $id("hero-stop").onclick = () => api() && api().Stop();
   $id("w-pin").onclick = () => { if (!cfg) return; cfg.settings.stay_on_top = !cfg.settings.stay_on_top; save(); refreshBound(); toast(cfg.settings.stay_on_top ? "Lune stays on top" : "Lune no longer stays on top"); };
   $id("w-min").onclick = () => api() && api().WinMinimize();
   $id("w-close").onclick = async () => { await flushAll(); if (api()) api().WinClose(); };
