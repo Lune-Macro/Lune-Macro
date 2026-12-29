@@ -74,10 +74,11 @@ type Engine struct {
 
 	honey honeyTrack // the dashboard's honey (kept after a stop)
 
-	offMu   sync.Mutex // cached topOffset for the honey/pollen readers
-	offRect win.Rect
-	offVal  int
-	offAt   time.Time
+	offMu     sync.Mutex // cached topOffset for the honey/pollen readers
+	offRect   win.Rect
+	offVal    int
+	offAt     time.Time
+	coveredAt time.Time
 }
 
 func New(get func() config.Config, log func(kind, text string)) *Engine {
@@ -342,12 +343,33 @@ func (e *Engine) ReadHoney() int64 {
 	}
 	x := max(0, e.Rect.W/2-320)
 	off := e.uiOffset()
+	// the counter must be on screen: anything covering it (Lune's own window most often) would be
+	// read instead, e.g. only the last digits showing past Lune's edge
+	r := e.Rect
+	y := r.Y + max(0, off) + 25
+	if !win.Shows(e.Hwnd, [2]int{r.X + x + 10, y}, [2]int{r.X + x + 160, y}, [2]int{r.X + x + 310, y}) {
+		e.noteCovered()
+		return 0
+	}
 	img := win.CaptureGame(e.Rect, x, max(0, off), 320, 50)
 	// the honey digits are yellow with a dark outline: keep only the yellow, then read it
 	if h := ocr.Number(vision.Ink(img, vision.HoneyText), 3); h > 0 {
 		return h
 	}
 	return ocr.Number(win.CaptureGame(e.Rect, x, 0, 320, 70), 3)
+}
+
+// noteCovered logs (at most every 5 minutes) that the honey counter couldn't be seen.
+func (e *Engine) noteCovered() {
+	e.offMu.Lock()
+	due := time.Since(e.coveredAt) > 5*time.Minute
+	if due {
+		e.coveredAt = time.Now()
+	}
+	e.offMu.Unlock()
+	if due {
+		e.Log("warn", "The honey counter is covered by another window (often Lune itself), so honey isn't read until it's visible. Move Lune off the top middle of the screen.")
+	}
 }
 
 // uiOffset is topOffset, remembered for 30 seconds (it only changes if the window does), so the
@@ -421,6 +443,7 @@ func (e *Engine) run(ctx context.Context) {
 		e.setState(Running)
 	}
 	e.mu.Unlock()
+	time.Sleep(300 * time.Millisecond) // let Roblox come to the front before the first reading
 	e.honeyStart = e.noteHoney(e.ReadHoney())
 	msg := ""
 	if e.honeyStart > 0 {

@@ -24,6 +24,8 @@ var (
 	pGetClientRect       = user32.NewProc("GetClientRect")
 	pClientToScreen      = user32.NewProc("ClientToScreen")
 	pGetForegroundWindow = user32.NewProc("GetForegroundWindow")
+	pWindowFromPoint     = user32.NewProc("WindowFromPoint")
+	pGetAncestor         = user32.NewProc("GetAncestor")
 	pSetForegroundWindow = user32.NewProc("SetForegroundWindow")
 	pShowWindow          = user32.NewProc("ShowWindow")
 	pKeybdEvent          = user32.NewProc("keybd_event")
@@ -76,6 +78,25 @@ func FindRoblox() uintptr {
 	})
 	pEnumWindows.Call(cb, 0)
 	return found
+}
+
+// Shows reports whether the window h is what's on screen at every one of the points (screen
+// coordinates), i.e. nothing (Lune's own window, a browser...) is covering them.
+func Shows(h uintptr, pts ...[2]int) bool {
+	for _, p := range pts {
+		// WindowFromPoint takes a POINT by value: on 64-bit Windows that's one 64-bit argument
+		w, _, _ := pWindowFromPoint.Call(uintptr(uint32(int32(p[0]))) | uintptr(uint32(int32(p[1])))<<32)
+		if w == 0 {
+			return false
+		}
+		if root, _, _ := pGetAncestor.Call(w, 2); root != 0 { // GA_ROOT
+			w = root
+		}
+		if w != h {
+			return false
+		}
+	}
+	return true
 }
 
 func IsWindow(h uintptr) bool { r, _, _ := pIsWindow.Call(h); return h != 0 && r != 0 }

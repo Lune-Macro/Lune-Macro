@@ -43,49 +43,20 @@ async def main():
       await pg.mouse.up(); await pg.wait_for_timeout(250)
       return ph
 
-    # ---- 1. drag-and-drop layout ----
-    ck('default order', await order() == ['status', 'setup', 'notes', 'welcome'])
-    ph = await drag('welcome', 'status', below=False)
-    ck('drag shows placeholder while dragging', ph)
-    ck('drag welcome to the top', await order() == ['welcome', 'status', 'setup', 'notes'])
-    await drag('welcome', 'notes', below=True)
-    print('   order now', await order(), await order('home-pinned'))
-    ck('drag it back to the bottom', await order() == ['status', 'setup', 'notes', 'welcome'])
-    await drag('notes', 'status', below=False)
-    await pg.wait_for_timeout(400)
-    ck('layout saved automatically', (await saved('home')).get('order', [])[:4] == ['notes', 'status', 'setup', 'welcome'])
-    await reload()
-    ck('exact layout restored after restart', await order() == ['notes', 'status', 'setup', 'welcome'])
-    ck('one copy of each section', await pg.evaluate('["status","setup","notes","welcome"].every(id=>document.querySelectorAll(`.hsec[data-hs="${id}"]`).length===1)'))
-
-    # ---- 2. pinned sections ----
-    await pg.click('.hsec[data-hs="setup"] .hs-pin'); await pg.wait_for_timeout(150)
-    ck('pin moves setup to the pinned area', await order('home-pinned') == ['setup'] and 'setup' not in await order() and await pg.is_visible('#home-pins'))
-    ck('pinned tag shows', await pg.is_visible('.hsec[data-hs="setup"] .hs-pinned-tag'))
-    await drag('welcome', None, zone='home-pins')
-    ck('drop into pinned area pins it', await order('home-pinned') == ['setup', 'welcome'] or await order('home-pinned') == ['welcome', 'setup'])
-    first = (await order('home-pinned'))[0]
-    await pg.click(f'.hsec[data-hs="{first}"] .hs-more'); await pg.click('.lu-menu button:has-text("Move down")'); await pg.wait_for_timeout(150)
-    ck('reorder pinned sections', (await order('home-pinned'))[1] == first)
-    await reload()
-    ck('pins kept after restart', set(await order('home-pinned')) == {'setup', 'welcome'} and len(await order()) == 2)
-    ck('still no duplicates', await pg.evaluate('document.querySelectorAll(".hsec").length') == 4)
-    await pg.click('.hsec[data-hs="setup"] .hs-pin'); await pg.wait_for_timeout(150)
-    print('   after unpin', await order(), await order('home-pinned'))
-    ck('unpin puts it back below', 'setup' in await order() and await order('home-pinned') == ['welcome'])
-
-    # ---- two columns, widths, hide, reset ----
-    await pg.click('#home-custom'); await pg.click('.lu-menu button:has-text("Two columns")'); await pg.wait_for_timeout(150)
-    ck('two columns', await pg.evaluate('document.getElementById("home-grid").classList.contains("two")'))
-    await pg.click('.hsec[data-hs="notes"] .hs-more'); await pg.click('.lu-menu button:has-text("Full width")'); await pg.wait_for_timeout(150)
-    ck('section full width in two columns', await pg.evaluate('document.querySelector(\'.hsec[data-hs="notes"]\').classList.contains("wide")'))
-    ck('no overlap in two columns', not await pg.evaluate(LAYOUT_JS))
+    # ---- fixed layout ----
+    ck('fixed order: Macro, Current setup, Notifications, About', await order() == ['status', 'setup', 'notes', 'welcome'])
+    ck('no drag handles, pins or columns', await pg.evaluate('!document.querySelector(".hs-grip,.hs-pin,.hsec-ph,#home-pins")'))
+    ck('no honey row on the Macro panel', await pg.evaluate('!document.querySelector("#m-honey,.sp-metrics")'))
+    # an old saved drag-and-drop layout is ignored
+    await pg.evaluate('(()=>{const S=JSON.parse(sessionStorage.mock);(S.data||={}).home=JSON.stringify({order:["welcome","notes","setup","status"],pinned:["notes"],cols:2});sessionStorage.mock=JSON.stringify(S)})()')
+    await pg.reload(); await pg.wait_for_timeout(1100)
+    ck('old saved layout ignored', await order() == ['status', 'setup', 'notes', 'welcome'])
     await pg.click('.hsec[data-hs="setup"] .hs-more'); await pg.click('.lu-menu button:has-text("Hide this section")'); await pg.wait_for_timeout(150)
     ck('hide a section', await pg.is_hidden('.hsec[data-hs="setup"]') and 'Current setup' in await pg.inner_text('#home-hidden'))
+    await reload()
+    ck('hidden kept after restart', await pg.is_hidden('.hsec[data-hs="setup"]'))
     await pg.click('#home-hidden [data-show="setup"]'); await pg.wait_for_timeout(150)
-    ck('show it again', await pg.is_visible('.hsec[data-hs="setup"]'))
-    await pg.click('#home-custom'); await pg.click('.lu-menu button:has-text("Reset Home layout")'); await pg.click('#dlg-ok'); await pg.wait_for_timeout(200)
-    ck('reset to default layout', await order() == ['status', 'setup', 'notes', 'welcome'] and await pg.is_hidden('#home-pins') and not await pg.evaluate('document.getElementById("home-grid").classList.contains("two")'))
+    ck('show it again, back in its place', await pg.is_visible('.hsec[data-hs="setup"]') and await order() == ['status', 'setup', 'notes', 'welcome'])
 
     # ---- 3. status bar ----
     vis_items = lambda sel='#sbar': pg.evaluate(f'[...document.querySelector("{sel}").querySelectorAll(".si")].filter(e=>!e.hidden).map(e=>e.dataset.si)')
@@ -203,16 +174,12 @@ async def main():
     for (w, h) in [(880, 560), (1024, 640), (1180, 720), (1600, 900)]:
       for scale in [100, 125, 150]:
         await pg.set_viewport_size({'width': w, 'height': h}); await pg.evaluate(f'document.documentElement.style.setProperty("--ui", {scale / 100})'); await pg.wait_for_timeout(120)
-        for cols in [1, 2]:
-          await pg.evaluate(f'LuneHome.data.cols={cols}; document.getElementById("home-custom").click()'); await pg.keyboard.press('Escape')
-          await pg.evaluate('document.querySelectorAll(".lu-menu").forEach(m=>m.remove())')
-          await pg.evaluate(f'(()=>{{const H=LuneHome.data; H.cols={cols}; document.getElementById("home-grid").classList.toggle("two", {cols}===2)}})()'); await pg.wait_for_timeout(60)
-          bad = await pg.evaluate(LAYOUT_JS)
-          dock = await pg.evaluate('(()=>{const d=document.querySelector(".dock"),r=d.getBoundingClientRect();return [...d.querySelectorAll("button")].filter(b=>b.offsetWidth&&b.getBoundingClientRect().right>r.right+1).map(b=>b.id)})()')
-          if bad or dock: lay.append((w, scale, cols, bad[:4], dock))
+        bad = await pg.evaluate(LAYOUT_JS)
+        dock = await pg.evaluate('(()=>{const d=document.querySelector(".dock"),r=d.getBoundingClientRect();return [...d.querySelectorAll("button")].filter(b=>b.offsetWidth&&b.getBoundingClientRect().right>r.right+1).map(b=>b.id)})()')
+        if bad or dock: lay.append((w, scale, bad[:4], dock))
         if scale == 100: await pg.screenshot(path=f'/tmp/home-{w}.png')
     await pg.evaluate('document.documentElement.style.setProperty("--ui", 1)')
     for x in lay[:8]: print(x)
-    ck('no overlap/clipping at 880–1600 wide, 100–150% scale, 1 and 2 columns', not lay)
+    ck('no overlap/clipping at 880–1600 wide, 100–150% scale', not lay)
     ck('no JS errors', not errs); print(errs[:3]); print(sum(R), '/', len(R)); await b.close()
 asyncio.run(main())

@@ -141,6 +141,7 @@ function setHoney(h) {
   const prev = honeyRec;
   honeyRec = h;
   const el = $id("m-honey");
+  if (!el) return; // the dashboard no longer shows a honey card; the record is kept for other uses
   if (h.total > 0) {
     el.textContent = short(h.total);
     el.title = window.LuneFmt.full(h.total) + " honey";
@@ -167,7 +168,7 @@ function setHoney(h) {
 window.LuneHoney = { get: () => honeyRec };
 function timer(s) {
   const el = $id("timer");
-  const show = () => { el.textContent = fmt(runMs + (runFrom ? Date.now() - runFrom : 0)); $id("m-session").textContent = el.textContent; };
+  const show = () => { el.textContent = fmt(runMs + (runFrom ? Date.now() - runFrom : 0)); const ms = $id("m-session"); if (ms) ms.textContent = el.textContent; };
   if (s === "running") { if (!runFrom) runFrom = Date.now(); clearInterval(tick); tick = setInterval(show, 1000); show(); }
   else if (s === "paused") { if (runFrom) runMs += Date.now() - runFrom; runFrom = 0; clearInterval(tick); show(); }
   else { runMs = 0; runFrom = 0; clearInterval(tick); show(); }
@@ -580,10 +581,6 @@ async function init() {
     window.runtime.EventsOn("state", (s, why) => app.setState(s, why));
     window.runtime.EventsOn("field", (f, why) => document.dispatchEvent(new CustomEvent("lune-field", { detail: { field: f, why } })));
     window.runtime.EventsOn("honey", (h) => setHoney(h));
-    $id("m-hrefresh").onclick = async (e) => {
-      const b = e.currentTarget; b.disabled = true;
-      try { setHoney(await api().RefreshHoney()); } finally { b.disabled = false; }
-    };
     window.runtime.EventsOn("quests", (list) => renderQuests(list));
     window.runtime.EventsOn("flush", flushAll);
   }

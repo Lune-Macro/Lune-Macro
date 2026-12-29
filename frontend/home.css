@@ -1,39 +1,17 @@
-/* Home page: sections, pinned area, dragging, notifications, welcome message, status bar, states */
+/* Home page: sections, notifications, welcome message, status bar, states */
 .page.home-page{max-width:1040px}
 .home-bar{display:flex;align-items:center;gap:8px;min-height:24px;margin:-10px 0 0}
 .home-hidden{font-size:calc(11.5px * var(--fs));color:var(--dim)}
 .link-btn{all:unset;cursor:pointer;color:var(--accent)}
 .link-btn:hover{text-decoration:underline}
-.home-pins{border:1px solid var(--line);border-radius:var(--r);padding:6px 8px 2px;margin-bottom:12px;background:color-mix(in srgb, var(--panel) 50%, transparent)}
-.home-pins.drop{border-color:color-mix(in srgb, var(--accent) 55%, var(--line));border-style:dashed}
-.home-zone-h{font-size:calc(10.5px * var(--fs));font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin:0 2px 2px}
-body.home-dragging .home-pins[hidden]{display:block}
-.home-pins .home-grid:empty::after{content:"Drop a section here to pin it";display:block;padding:14px;text-align:center;color:var(--dim);font-size:calc(11.5px * var(--fs))}
-
-.home-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:4px 14px;align-items:start}
-.home-grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
-.home-grid.two>.wide{grid-column:1 / -1}
-@media (max-width:900px){.home-grid.two{grid-template-columns:minmax(0,1fr)}}
 .hsec{min-width:0;margin-bottom:8px}
 .hsec[hidden]{display:none}
 .hsec-h{display:flex;align-items:center;gap:6px;min-height:28px;margin:4px 0 4px;flex-wrap:wrap}
 .hs-title{font-size:calc(11px * var(--fs));font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
-.hs-pinned-tag{display:none;font-size:calc(9.5px * var(--fs));font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--accent);border:1px solid color-mix(in srgb, var(--accent) 40%, var(--line));border-radius:999px;padding:0 5px;line-height:14px}
-.hsec.pinned .hs-pinned-tag{display:inline-block}
-.hs-grip{all:unset;cursor:grab;display:grid;place-items:center;width:16px;height:22px;border-radius:4px;color:var(--dim);opacity:.55;touch-action:none}
-.hs-grip svg{width:14px;height:14px;fill:currentColor}
-.hsec-h:hover .hs-grip,.hs-grip:focus-visible{opacity:1}
-.hs-grip:hover{background:var(--hover)}
-.hs-grip:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.hs-pin,.hs-more{width:24px;height:24px;opacity:.6}
-.hsec-h:hover .hs-pin,.hsec-h:hover .hs-more,.hs-pin.on,.hs-pin:focus-visible,.hs-more:focus-visible{opacity:1}
-.hs-pin.on{color:var(--accent)}
+.hsec-h:hover .hs-more{width:24px;height:24px;opacity:.6}
+.hsec-h:hover .hs-more,.hs-more:focus-visible{opacity:1}
 .hsec-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .hsec-tools .pf-quick{font-size:calc(11.5px * var(--fs));color:var(--dim);display:flex;align-items:center;gap:6px}
-.hsec.dragging{position:fixed;z-index:50;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.35);opacity:.95;margin:0;background:var(--bg);border-radius:var(--r)}
-.hsec-ph{border:1px dashed color-mix(in srgb, var(--accent) 55%, var(--line));border-radius:var(--r);background:color-mix(in srgb, var(--accent) 5%, transparent);margin:4px 0 8px;min-height:40px}
-.home-grid.two>.hsec-ph.wide{grid-column:1 / -1}
-body.home-dragging{cursor:grabbing;user-select:none}
 .hsec.flash>.hsec-h .hs-title{color:var(--accent)}
 
 /* notifications */
