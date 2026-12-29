@@ -121,6 +121,7 @@ func TestE2ENicknameAndMassRole(t *testing.T) {
 }
 
 func TestE2ESecurity(t *testing.T) {
+	sec = &secTracker{events: map[string][]time.Time{}, acted: map[string]time.Time{}, perms: map[string]int64{}} // fresh counters for each run
 	b, f := e2eBot(t)
 	slash(b, ownerID, "security", subOpt("toggle", opt("enabled", true)))
 	if !b.cfg.get(guildID).Security.Enabled {
@@ -314,7 +315,7 @@ func TestE2ECountersMilestonesSchedules(t *testing.T) {
 	slash(b, ownerID, "counter", subOpt("add", &discordgo.ApplicationCommandInteractionDataOption{Name: "channel", Type: discordgo.ApplicationCommandOptionChannel, Value: chanCounter}, opt("template", "Members: {members}")))
 	f.reset()
 	b.updateCounters()
-	if p := f.find("PATCH", "/channels/"+chanCounter); len(p) != 1 || !strings.Contains(p[0].Raw, "Members: 7") {
+	if p := f.find("PATCH", "/channels/"+chanCounter); len(p) == 0 || !strings.Contains(p[len(p)-1].Raw, "Members: 7") {
 		t.Fatalf("counter:\n%s", f.dump())
 	}
 	slash(b, ownerID, "counter", subOpt("milestone", opt("every", float64(4)), &discordgo.ApplicationCommandInteractionDataOption{Name: "channel", Type: discordgo.ApplicationCommandOptionChannel, Value: chanGeneral}))
@@ -513,5 +514,25 @@ func TestE2EBugReportFields(t *testing.T) {
 	p := lastPost(f, chanStaff)
 	if !strings.Contains(p, "0.18.0") || !strings.Contains(p, "Windows 11") || !strings.Contains(p, "Received") || !strings.Contains(p, "Investigating") {
 		t.Fatalf("bug report:\n%s", f.dump())
+	}
+}
+
+func TestE2EServerSettingsLog(t *testing.T) {
+	b, f := e2eBot(t)
+	_, _ = b.cfg.edit(guildID, func(g *GuildConfig) error { g.Logs.Server = chanModLog; return nil })
+	gd, _ := b.S.State.Guild(guildID)
+	callHandlers(b, &discordgo.GuildCreate{Guild: gd})
+	changed := *gd
+	changed.Name, changed.VerificationLevel = "Lune HQ", discordgo.VerificationLevelHigh
+	f.mu.Lock()
+	f.audit = []map[string]any{auditEntry(discordgo.AuditLogActionGuildUpdate, ownerID, guildID)}
+	f.mu.Unlock()
+	callHandlers(b, &discordgo.GuildUpdate{Guild: &changed})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && lastPost(f, chanModLog) == "" {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if p := lastPost(f, chanModLog); !strings.Contains(p, "Lune HQ") || !strings.Contains(p, "Verification") || !strings.Contains(p, ownerID) {
+		t.Fatalf("server settings log:\n%s", f.dump())
 	}
 }

@@ -88,6 +88,7 @@ func (b *Bot) Wire() {
 	b.wireSecurity()
 	b.wireReactionRoles()
 	b.wireVoice()
+	b.wireGuildLog()
 }
 
 // registerGuild puts the server's slash commands (and aliases) on Discord, only when they changed.

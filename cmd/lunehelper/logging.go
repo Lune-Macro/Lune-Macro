@@ -786,3 +786,74 @@ func channelDiff(a, b *discordgo.Channel) []*discordgo.MessageEmbedField {
 	}
 	return fs
 }
+
+// Server setting changes ------------------------------------------------------------------------
+
+type guildSnap struct {
+	Name, Icon, Banner, Description, AFK, System, Rules string
+	Verification                                        discordgo.VerificationLevel
+	Content                                             discordgo.ExplicitContentFilterLevel
+	Notifications                                       discordgo.MessageNotifications
+}
+
+var (
+	guildSnapMu sync.Mutex
+	guildSnaps  = map[string]guildSnap{}
+)
+
+func snapGuild(g *discordgo.Guild) guildSnap {
+	return guildSnap{Name: g.Name, Icon: g.Icon, Banner: g.Banner, Description: g.Description, AFK: g.AfkChannelID, System: g.SystemChannelID,
+		Rules: g.RulesChannelID, Verification: g.VerificationLevel, Content: g.ExplicitContentFilter, Notifications: g.DefaultMessageNotifications}
+}
+
+func (b *Bot) wireGuildLog() {
+	b.on(func(s *discordgo.Session, e *discordgo.GuildCreate) {
+		guildSnapMu.Lock()
+		guildSnaps[e.ID] = snapGuild(e.Guild)
+		guildSnapMu.Unlock()
+	})
+	b.on(func(s *discordgo.Session, e *discordgo.GuildUpdate) {
+		guildSnapMu.Lock()
+		old, ok := guildSnaps[e.ID]
+		now := snapGuild(e.Guild)
+		guildSnaps[e.ID] = now
+		guildSnapMu.Unlock()
+		if !ok || old == now {
+			return
+		}
+		go b.safe("a server settings log", e.ID, func() {
+			var fs []*discordgo.MessageEmbedField
+			add := func(name, a, c string) {
+				if a != c {
+					fs = append(fs, &discordgo.MessageEmbedField{Name: name, Value: trunc(orStr(a, "none")+" → "+orStr(c, "none"), 1024)})
+				}
+			}
+			ch := func(id string) string {
+				if id == "" {
+					return ""
+				}
+				return "<#" + id + ">"
+			}
+			add("Name", old.Name, now.Name)
+			add("Description", old.Description, now.Description)
+			if old.Icon != now.Icon {
+				fs = append(fs, &discordgo.MessageEmbedField{Name: "Icon", Value: "changed"})
+			}
+			if old.Banner != now.Banner {
+				fs = append(fs, &discordgo.MessageEmbedField{Name: "Banner", Value: "changed"})
+			}
+			add("Verification level", fmt.Sprint(old.Verification), fmt.Sprint(now.Verification))
+			add("Explicit content filter", fmt.Sprint(old.Content), fmt.Sprint(now.Content))
+			add("Default notifications", fmt.Sprint(old.Notifications), fmt.Sprint(now.Notifications))
+			add("AFK channel", ch(old.AFK), ch(now.AFK))
+			add("System channel", ch(old.System), ch(now.System))
+			add("Rules channel", ch(old.Rules), ch(now.Rules))
+			if len(fs) == 0 {
+				return
+			}
+			em := Embed(colLune, "Server settings changed", strings.TrimPrefix(b.byWhom(e.ID, discordgo.AuditLogActionGuildUpdate, ""), "\n"))
+			em.Fields = fs
+			b.logTo(e.ID, "server", em)
+		})
+	})
+}
