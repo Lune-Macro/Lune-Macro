@@ -130,6 +130,7 @@ const (
 	chanStaff   = "100000000000000010"
 	chanModLog  = "100000000000000011"
 	userCarol   = "100000000000000012" // another normal member
+	roleBee     = "100000000000000013" // a plain role
 )
 
 func e2eBot(t *testing.T) (*Bot, *fakeDiscord) {
@@ -146,6 +147,7 @@ func e2eBot(t *testing.T) (*Bot, *fakeDiscord) {
 			{ID: guildID, Name: "@everyone", Permissions: discordgo.PermissionViewChannel | discordgo.PermissionSendMessages},
 			{ID: roleMod, Name: "Mod", Position: 5, Permissions: discordgo.PermissionModerateMembers | discordgo.PermissionKickMembers | discordgo.PermissionBanMembers | discordgo.PermissionManageMessages},
 			{ID: roleBot, Name: "Lune", Position: 10, Permissions: discordgo.PermissionAdministrator},
+			{ID: roleBee, Name: "Bee Expert", Position: 2},
 		},
 		Channels: []*discordgo.Channel{
 			{ID: chanGeneral, GuildID: guildID, Name: "general", Type: discordgo.ChannelTypeGuildText},
@@ -158,7 +160,7 @@ func e2eBot(t *testing.T) (*Bot, *fakeDiscord) {
 			{GuildID: guildID, User: &discordgo.User{ID: botID, Username: "Lune", Bot: true}, Roles: []string{roleBot}},
 			{GuildID: guildID, User: &discordgo.User{ID: userAlice, Username: "alice"}, JoinedAt: time.Now().Add(-48 * time.Hour)},
 			{GuildID: guildID, User: &discordgo.User{ID: userBob, Username: "bob"}, Roles: []string{roleMod}},
-			{GuildID: guildID, User: &discordgo.User{ID: userCarol, Username: "carol"}, JoinedAt: time.Now().Add(-72 * time.Hour)},
+			{GuildID: guildID, User: &discordgo.User{ID: userCarol, Username: "carol", GlobalName: "Carol C"}, Nick: "robmyblox", JoinedAt: time.Now().Add(-72 * time.Hour)},
 		}}
 	if err := s.State.GuildAdd(g); err != nil {
 		t.Fatal(err)
@@ -782,5 +784,55 @@ func TestE2EPrefix(t *testing.T) {
 	_ = b.st.Put([]string{"config"}, "old2", map[string]any{"prefix": "!", "prefix_set": true})
 	if b.cfg.get("old1").Prefix != "," || b.cfg.get("old2").Prefix != "!" {
 		t.Fatal("old prefix migration")
+	}
+}
+
+func TestE2ERoles(t *testing.T) {
+	b, f := e2eBot(t)
+	say(b, userAlice, ",roles")
+	if p := f.find("POST", "/channels/"+chanGeneral+"/messages"); len(p) != 1 || !strings.Contains(p[0].Raw, roleBee) || !strings.Contains(p[0].Raw, roleMod) {
+		t.Fatalf(",roles:\n%s", f.dump())
+	}
+	// give a role by username, nickname, display name or ID; the role by name
+	for _, who := range []string{"carol", "robmyblox", "Carol C", userCarol, "<@" + userCarol + ">", "rob"} {
+		f.reset()
+		b.cd.m = nil
+		b.am = newAMState()
+		say(b, ownerID, ",role "+who+" bee expert")
+		if len(f.find("PUT", "/members/"+userCarol+"/roles/"+roleBee)) != 1 {
+			t.Errorf(",role %s bee expert didn't give the role:\n%s", who, f.dump())
+		}
+	}
+	// already has it: taken away
+	m := member(b, userCarol)
+	m.Roles = append(m.Roles, roleBee)
+	f.reset()
+	b.am = newAMState()
+	say(b, ownerID, ",role carol Bee Expert")
+	if len(f.find("DELETE", "/members/"+userCarol+"/roles/"+roleBee)) != 1 {
+		t.Fatalf("didn't remove the role:\n%s", f.dump())
+	}
+	// a moderator without Manage Roles can't, members can't, and mod roles need an admin
+	f.reset()
+	b.am = newAMState()
+	say(b, userBob, ",role carol bee expert")
+	say(b, userAlice, ",role carol bee expert")
+	if len(f.find("PUT", "/roles/")) != 0 {
+		t.Fatalf("someone without permission gave a role:\n%s", f.dump())
+	}
+	// unknown names say so
+	f.reset()
+	b.am = newAMState()
+	say(b, ownerID, ",role nobodyhere bee expert")
+	if p := f.find("POST", "/channels/"+chanGeneral+"/messages"); len(p) != 1 || !strings.Contains(p[0].Raw, "find a member") {
+		t.Fatalf("unknown member:\n%s", f.dump())
+	}
+	// other commands take names too
+	f.reset()
+	b.cd.m = nil
+	b.am = newAMState()
+	say(b, userAlice, ",av robmyblox")
+	if len(f.find("POST", "/channels/"+chanGeneral+"/messages")) != 1 || len(f.find("GET", "/users/"+userCarol)) != 1 {
+		t.Fatalf(",av by nickname:\n%s", f.dump())
 	}
 }

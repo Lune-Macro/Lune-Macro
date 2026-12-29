@@ -169,6 +169,45 @@ func (b *Bot) utilityCommands() []*Command {
 				e.Footer = &discordgo.MessageEmbedFooter{Text: "Server ID " + g.ID}
 				return c.Reply(e, false)
 			}},
+		{Name: "roles", Desc: "List the server's roles", Category: "Info", Cooldown: 3,
+			Options: []*discordgo.ApplicationCommandOption{optInt("page", "Page", false, 1, 50)},
+			Run: func(c *Ctx) error {
+				g, err := c.S.State.Guild(c.Guild)
+				if err != nil {
+					return err
+				}
+				count := map[string]int{}
+				for _, m := range g.Members {
+					for _, r := range m.Roles {
+						count[r]++
+					}
+				}
+				rs := append([]*discordgo.Role(nil), g.Roles...)
+				sort.Slice(rs, func(i, j int) bool { return rs[i].Position > rs[j].Position })
+				var lines []string
+				for _, r := range rs {
+					if r.ID == c.Guild {
+						continue
+					}
+					extra := ""
+					if r.Managed {
+						extra = " · bot/integration"
+					}
+					lines = append(lines, fmt.Sprintf("<@&%s> · %d member%s%s", r.ID, count[r.ID], map[bool]string{true: "", false: "s"}[count[r.ID] == 1], extra))
+				}
+				const per = 30
+				pages := max((len(lines)+per-1)/per, 1)
+				page := min(max(c.Int("page", 1), 1), pages)
+				from, to := (page-1)*per, min(page*per, len(lines))
+				e := Embed(colLune, fmt.Sprintf("Roles (%d)", len(lines)), strings.Join(lines[from:to], "\n"))
+				if pages > 1 {
+					e.Footer = &discordgo.MessageEmbedFooter{Text: fmt.Sprintf("Page %d of %d · %sroles <page>", page, pages, c.Cfg().Prefix)}
+				}
+				return c.Reply(e, false)
+			}},
+		{Name: "role", Desc: "Give someone a role, or take it away if they have it", Category: "Moderation", Perm: PermStaff,
+			Options: []*discordgo.ApplicationCommandOption{optUser("user", "Who (mention, username, display name or ID)", true), optRole("role", "Which role (mention, name or ID)", true)},
+			Run:     b.cmdRole},
 		{Name: "roleinfo", Desc: "Info about a role", Category: "Info", Prefix: true, Cooldown: 2,
 			Options: []*discordgo.ApplicationCommandOption{optRole("role", "Which role", true)},
 			Run: func(c *Ctx) error {
@@ -356,4 +395,144 @@ func orInt(n, def int) int {
 		return def
 	}
 	return n
+}
+
+// findMember finds one member by username, display name, nickname or ID ("" if none or several).
+func (b *Bot) findMember(guild, text string, exactOnly bool) string {
+	q := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(text), "@"))
+	if q == "" {
+		return ""
+	}
+	g, err := b.S.State.Guild(guild)
+	if err != nil {
+		return ""
+	}
+	var exact, prefix []string
+	for _, m := range g.Members {
+		if m.User == nil {
+			continue
+		}
+		names := []string{strings.ToLower(m.User.Username), strings.ToLower(m.User.GlobalName), strings.ToLower(m.Nick)}
+		hit, pre := m.User.ID == q, false
+		for _, n := range names {
+			if n == "" {
+				continue
+			}
+			if n == q {
+				hit = true
+			} else if !exactOnly && len(q) >= 3 && strings.HasPrefix(n, q) {
+				pre = true
+			}
+		}
+		if hit {
+			exact = append(exact, m.User.ID)
+		} else if pre {
+			prefix = append(prefix, m.User.ID)
+		}
+	}
+	if len(exact) == 1 {
+		return exact[0]
+	}
+	if len(exact) == 0 && len(prefix) == 1 {
+		return prefix[0]
+	}
+	return ""
+}
+
+// findRole finds one role by name or ID ("" if none or several).
+func (b *Bot) findRole(guild, text string, exactOnly bool) string {
+	q := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(text), "@"))
+	if q == "" {
+		return ""
+	}
+	g, err := b.S.State.Guild(guild)
+	if err != nil {
+		return ""
+	}
+	var exact, prefix []string
+	for _, r := range g.Roles {
+		if r.ID == guild {
+			continue
+		}
+		n := strings.ToLower(r.Name)
+		switch {
+		case r.ID == q || n == q:
+			exact = append(exact, r.ID)
+		case !exactOnly && len(q) >= 2 && strings.HasPrefix(n, q):
+			prefix = append(prefix, r.ID)
+		}
+	}
+	if len(exact) == 1 {
+		return exact[0]
+	}
+	if len(exact) == 0 && len(prefix) == 1 {
+		return prefix[0]
+	}
+	return ""
+}
+
+// topPosition is the position of a member's highest role.
+func topPosition(g *discordgo.Guild, m *discordgo.Member) int {
+	best := 0
+	for _, r := range g.Roles {
+		if contains(m.Roles, r.ID) && r.Position > best {
+			best = r.Position
+		}
+	}
+	return best
+}
+
+const dangerousPerms = discordgo.PermissionAdministrator | discordgo.PermissionManageGuild | discordgo.PermissionManageRoles |
+	discordgo.PermissionBanMembers | discordgo.PermissionKickMembers | discordgo.PermissionModerateMembers | discordgo.PermissionManageChannels |
+	discordgo.PermissionManageWebhooks | discordgo.PermissionManageMessages | discordgo.PermissionMentionEveryone
+
+func (b *Bot) cmdRole(c *Ctx) error {
+	u := c.UserOpt("user")
+	if u == nil {
+		return c.Fail("I couldn't find that member.")
+	}
+	g, err := c.S.State.Guild(c.Guild)
+	if err != nil {
+		return err
+	}
+	r, err := c.S.State.Role(c.Guild, c.RoleOpt("role"))
+	if err != nil {
+		return c.Fail("I couldn't find that role.")
+	}
+	mod := c.Member
+	owner := mod != nil && mod.User != nil && mod.User.ID == g.OwnerID
+	admin := c.B.isAdminCtx(c)
+	if !owner && !admin && c.B.memberPerms(c.Guild, "", mod)&discordgo.PermissionManageRoles == 0 {
+		return c.Fail("You need the Manage Roles permission to give roles.")
+	}
+	switch {
+	case r.ID == c.Guild:
+		return c.Fail("Everyone already has @everyone.")
+	case r.Managed:
+		return c.Fail("That role belongs to a bot or integration, so Discord doesn't let anyone give it out.")
+	case !owner && r.Position >= topPosition(g, mod):
+		return c.Fail("That role is the same as or above your highest role.")
+	case r.Permissions&dangerousPerms != 0 && !admin && !owner:
+		return c.Fail("That role has moderator or admin permissions, so only admins can give it.")
+	}
+	if me, err := c.S.State.Member(c.Guild, c.S.State.User.ID); err == nil && r.Position >= topPosition(g, me) {
+		return c.Fail("That role is above mine: move my role up in Server Settings → Roles.")
+	}
+	target, err := c.S.State.Member(c.Guild, u.ID)
+	if err != nil {
+		if target, err = c.S.GuildMember(c.Guild, u.ID); err != nil {
+			return c.Fail("They're not in the server.")
+		}
+	}
+	reason := discordgo.WithAuditLogReason("By " + userTag(c.User))
+	if contains(target.Roles, r.ID) {
+		if err := c.S.GuildMemberRoleRemove(c.Guild, u.ID, r.ID, reason); err != nil {
+			return friendlyErr(err)
+		}
+		return c.Ok(fmt.Sprintf("Removed <@&%s> from %s.", r.ID, u.Mention()))
+	}
+	if err := c.S.GuildMemberRoleAdd(c.Guild, u.ID, r.ID, reason); err != nil {
+		return friendlyErr(err)
+	}
+	return c.Ok(fmt.Sprintf("Gave %s <@&%s>.", u.Mention(), r.ID))
 }

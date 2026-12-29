@@ -380,7 +380,13 @@ func (b *Bot) messageCommand(m *discordgo.Message, g GuildConfig) bool {
 		return false // not ours: let help detection and the rest look at it
 	}
 	c := &Ctx{B: b, S: b.S, Cmd: cmd, Guild: m.GuildID, Channel: m.ChannelID, User: m.Author, Member: m.Member, M: m}
-	opts, sub, err := parseArgs(cmd.Options, words[1:])
+	opts, sub, err := parseArgsWith(cmd.Options, words[1:], func(kind, text string) string {
+		exact := strings.HasSuffix(kind, "=")
+		if strings.HasPrefix(kind, "role") {
+			return b.findRole(m.GuildID, text, exact)
+		}
+		return b.findMember(m.GuildID, text, exact)
+	})
 	if err != nil {
 		_ = c.Fail(fmt.Sprintf("%s. Usage: `%s%s %s`", capFirst(err.Error()), g.Prefix, cmd.Name, usage(cmd.Options)))
 		return true

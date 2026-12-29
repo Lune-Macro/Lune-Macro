@@ -352,6 +352,16 @@ var (
 // channels and roles accept mentions or IDs, numbers and yes/no are parsed, and the last text
 // option takes the rest of the line.
 func parseArgs(opts []*discordgo.ApplicationCommandOption, words []string) (map[string]any, string, error) {
+	return parseArgsWith(opts, words, nil)
+}
+
+// lookupFunc finds a member ("user") or role ("role") by name in the server: an ID, or "" if
+// nothing (or more than one thing) matches.
+type lookupFunc func(kind, text string) string
+
+// parseArgsWith is parseArgs that can also find people and roles by name ("robmyblox", "Bob",
+// "mod", "Bee Expert"), not just by mention or ID.
+func parseArgsWith(opts []*discordgo.ApplicationCommandOption, words []string, lookup lookupFunc) (map[string]any, string, error) {
 	out := map[string]any{}
 	sub := ""
 	if len(opts) > 0 && opts[0].Type == discordgo.ApplicationCommandOptionSubCommand {
@@ -384,7 +394,14 @@ func parseArgs(opts []*discordgo.ApplicationCommandOption, words []string) (map[
 				out[o.Name] = m[1]
 			} else if reID.MatchString(w) {
 				out[o.Name] = w
+			} else if id, n := lookupWords(lookup, "user", words, len(opts)-i-1, o.Required); id != "" {
+				out[o.Name] = id // a username, display name or nickname (up to 4 words)
+				words = words[n:]
+				continue
 			} else if o.Required {
+				if lookup != nil {
+					return nil, sub, fmt.Errorf("I couldn't find a member called %q (try their @mention, username or ID)", w)
+				}
 				return nil, sub, fmt.Errorf("%s should be a mention or a user ID", o.Name)
 			} else {
 				continue // optional user not given: the word belongs to the next option
@@ -404,7 +421,14 @@ func parseArgs(opts []*discordgo.ApplicationCommandOption, words []string) (map[
 				out[o.Name] = m[1]
 			} else if reID.MatchString(w) {
 				out[o.Name] = w
+			} else if id, n := lookupWords(lookup, "role", words, len(opts)-i-1, o.Required); id != "" {
+				out[o.Name] = id // a role name, which can be several words
+				words = words[n:]
+				continue
 			} else if o.Required {
+				if lookup != nil {
+					return nil, sub, fmt.Errorf("I couldn't find a role called %q", strings.Join(words, " "))
+				}
 				return nil, sub, fmt.Errorf("%s should be a @role", o.Name)
 			} else {
 				continue
@@ -441,6 +465,27 @@ func parseArgs(opts []*discordgo.ApplicationCommandOption, words []string) (map[
 		words = words[1:]
 	}
 	return out, sub, nil
+}
+
+// lookupWords tries the longest run of words (up to 4, or all that's left for the last option)
+// that names one member or role. It returns the ID and how many words it used.
+func lookupWords(lookup lookupFunc, kind string, words []string, after int, required bool) (string, int) {
+	if lookup == nil || len(words) == 0 {
+		return "", 0
+	}
+	most := min(len(words), 4)
+	if after == 0 {
+		most = len(words) // the last option can use the rest of the line
+	}
+	if !required {
+		kind += "=" // an optional one could just as well be the next option's text: exact names only
+	}
+	for n := most; n >= 1; n-- {
+		if id := lookup(kind, strings.Join(words[:n], " ")); id != "" {
+			return id, n
+		}
+	}
+	return "", 0
 }
 
 func subNames(opts []*discordgo.ApplicationCommandOption) string {

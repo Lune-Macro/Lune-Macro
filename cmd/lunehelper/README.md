@@ -32,16 +32,16 @@ runs the server: help, moderation, logs, automod, suggestions, bug reports and a
 | Area | Commands |
 |---|---|
 | Help | automatic "go to #help" replies (see below), `/faq`, `/helpguide`, `/resolve`, `/helpdetect` |
-| Moderation | `/warn` `/warnings` `/clearwarnings` `/timeout` `/untimeout` `/kick` `/ban` (optional duration) `/unban` `/purge` `/slowmode` `/lock` `/unlock` `/modlogs` `/modstats` `/case` `/note` |
+| Moderation | `/role` (give or take a role) `/warn` `/warnings` `/clearwarnings` `/timeout` `/untimeout` `/kick` `/ban` (optional duration) `/unban` `/purge` `/slowmode` `/lock` `/unlock` `/modlogs` `/modstats` `/case` `/note` |
 | Automod | `/automod` (spam, duplicates, mass mentions, invites, links, phishing, banned words, caps, emoji, repeated characters, new accounts, raid mode), `/regex` |
-| Info | `/avatar` `/banner` `/userinfo` `/serverinfo` `/roleinfo` `/channelinfo` `/botinfo` `/ping` |
+| Info | `/roles` `/avatar` `/banner` `/userinfo` `/serverinfo` `/roleinfo` `/channelinfo` `/botinfo` `/ping` |
 | Community | `/help` `/links` `/download` `/changelog` `/updates` `/invite` `/poll` `/remindme` `/reminders` `/countdown` `/define` `/choose` `/roll` `/afk` `/feedback` `/membercount` `/serverstats` `/topcommands` |
 | Feedback | `/suggest` `/suggestion` (staff), `/report` `/bugs` |
 | Server | `/welcome` `/announce` `/announcements` `/autoresponder` `/rolepanel`, a starboard (set in `/config general`), logs for messages, members, moderation, channels, roles, voice and the bot itself |
 | Config | `/setup` `/config` (show, reset, export, import) `/alias` `/permissions` `/cooldown` |
 
 Every command also works as a message with the prefix (`,` by default, change it with `/prefix`) or by mentioning the bot (forms like `/report` still need the slash version):
-`@Lune av @someone`, `,warnings @someone`, `,whois`.
+`@Lune av @someone`, `,warnings @someone`, `,role robmyblox bee expert`. People can be named by mention, username, display name, nickname or ID, and roles by mention, name or ID.
 
 Staff commands need **Moderate Members** (or a staff role set in /setup); config needs
 **Administrator** or **Manage Server**. Kicks, bans, purges and resets ask for a confirmation.
