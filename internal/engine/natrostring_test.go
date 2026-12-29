@@ -32,12 +32,12 @@ func TestNatroStringRoundTrip(t *testing.T) {
 	json.Unmarshal([]byte(out), &a)
 	json.Unmarshal([]byte(kettle), &b)
 	for k, v := range b {
-		if k == "PatternShift" { // comes from the field's default
-			continue
-		}
 		if a[k] != v {
 			t.Errorf("%s: got %v want %v", k, a[k], v)
 		}
+	}
+	if s.ShiftLock != "on" || !planFor(s, cfg).shiftLock {
+		t.Errorf("PatternShift 1 should turn Shift Lock on, got %q", s.ShiftLock)
 	}
 	if !strings.HasPrefix(out, `{"Name":"Pine Tree","Pattern":"Snake","DriftCheck":0`) {
 		t.Errorf("key order: %s", out)

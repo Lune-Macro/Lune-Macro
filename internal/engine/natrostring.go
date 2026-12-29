@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"lune/internal/config"
-	"lune/internal/natro"
 	"lune/internal/patterns"
 )
 
@@ -63,10 +62,7 @@ func SlotString(s config.Slot, cfg config.Config) (string, error) {
 		cam = "None"
 	}
 	b2i := map[bool]int{true: 1, false: 0}
-	shift := 0
-	if d, ok := natro.Default(s.Field); ok {
-		shift = int(d.ShiftLock)
-	}
+	shift := b2i[p.shiftLock]
 	out, err := json.Marshal(natroSettings{
 		Name: s.Field, Pattern: p.pattern, PatternInvertFB: b2i[p.invertFB], PatternInvertLR: b2i[p.invertLR],
 		PatternReps: p.reps, PatternShift: shift, PatternSize: size, ReturnType: titleWords(ret),
@@ -122,7 +118,7 @@ func ParseSlotString(str string) (s config.Slot, notes []string, err error) {
 	}
 
 	s = config.Slot{Field: "None", Mode: "pattern", Pattern: "default", Size: "default", Minutes: 10, Backpack: 95,
-		Camera: "default", Sprinkler: "default", InvertFB: "default", InvertLR: "default", Return: "default"}
+		Camera: "default", Sprinkler: "default", InvertFB: "default", InvertLR: "default", Return: "default", ShiftLock: "default"}
 	name := text("Name")
 	for _, f := range config.Fields {
 		if strings.EqualFold(f, name) {
@@ -174,6 +170,9 @@ func ParseSlotString(str string) (s config.Slot, notes []string, err error) {
 	}
 	if v, ok := num("PatternInvertLR"); ok {
 		s.InvertLR = onOff[v != 0]
+	}
+	if v, ok := num("PatternShift"); ok {
+		s.ShiftLock = onOff[v != 0]
 	}
 	if v, ok := num("UntilMins"); ok && v > 0 {
 		s.Minutes = min(int(v), 240)

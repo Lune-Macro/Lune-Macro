@@ -46,6 +46,8 @@ type bot struct {
 	pack          vision.Filter
 	packPct       int
 	hiveConfirmed bool
+	shiftOn       bool // Lune turned Shift Lock on and hasn't turned it off yet
+	shiftSeen     bool // the Shift Lock icon has been seen, so its absence means it's off
 }
 
 // ---------- screen helpers ----------
@@ -172,6 +174,35 @@ func (b *bot) tap(key string, times int) error {
 		}
 	}
 	return nil
+}
+
+// shiftLockShown looks for Roblox's blue Shift Lock icon in the bottom-left corner (Natro's check).
+func (b *bot) shiftLockShown() bool {
+	on := b.see("shiftlock", 5, b.e.Rect.H-54, 50, 50, 2)
+	if on {
+		b.shiftSeen = true
+	}
+	return on
+}
+
+// setShiftLock turns Roblox's Shift Lock on or off with Left Shift (Natro's nm_setShiftLock).
+// When the icon can be seen Lune goes by it; otherwise it goes by what it pressed itself.
+// Shift Lock has to be allowed in Roblox's settings ("Shift Lock Switch") for this to work.
+func (b *bot) setShiftLock(on bool) {
+	cur := b.shiftOn
+	if b.shiftLockShown() || b.shiftSeen {
+		cur = b.shiftLockShown()
+	}
+	if cur != on {
+		win.KeyDown(kLShift)
+		time.Sleep(45 * time.Millisecond)
+		win.KeyUp(kLShift)
+		time.Sleep(150 * time.Millisecond)
+	}
+	b.shiftOn = on
+	if on && !b.shiftLockShown() && b.shiftSeen {
+		b.e.Log("warn", "Shift Lock didn't turn on. Check that Shift Lock Switch is on in Roblox's settings.")
+	}
 }
 
 // hold presses keys for a number of tiles at the configured move speed (Natro's legacy Walk).
@@ -531,6 +562,7 @@ func (b *bot) reset(convert bool) error {
 		win.Activate(b.e.Hwnd)
 		b.findYOffset()
 		b.parkMouse()
+		b.setShiftLock(false) // the camera checks need it off
 		b.e.Log("info", fmt.Sprintf("Resetting character (try %d)", attempt))
 
 		delay := time.Duration(250+b.cfg.Settings.KeyDelayMs) * time.Millisecond
@@ -863,6 +895,11 @@ func (b *bot) gather(p gatherPlan) (string, error) {
 	reason := ""
 	b.pack.Reset()
 	b.parkMouse()
+	if p.shiftLock { // Natro's "Gather w/Shift-Lock" (Kettle and other patterns are made for it)
+		b.e.Log("info", "Turning Shift Lock on for this pattern")
+		b.setShiftLock(true)
+		defer b.setShiftLock(false)
+	}
 	resumes := b.e.resumeCount()
 	for reason == "" {
 		if time.Since(start)-paused >= limit {

@@ -33,6 +33,7 @@ type Slot struct {
 	InvertFB      string `json:"invert_fb"`      // default | on | off
 	InvertLR      string `json:"invert_lr"`      // default | on | off
 	Return        string `json:"return"`         // default (use the gather setting) | walk | reset
+	ShiftLock     string `json:"shift_lock"`     // default | on | off: gather with Roblox's Shift Lock on
 }
 
 // PatternExists says whether a gather pattern name is known. The patterns package replaces it so
@@ -146,7 +147,7 @@ func Defaults() Config {
 	var c Config
 	c.Version = 1
 	slot := Slot{Field: "None", Mode: "pattern", Pattern: "default", Size: "default", Minutes: 10, Backpack: 95,
-		Camera: "default", Sprinkler: "default", InvertFB: "default", InvertLR: "default", Return: "default"}
+		Camera: "default", Sprinkler: "default", InvertFB: "default", InvertLR: "default", Return: "default", ShiftLock: "default"}
 	c.Gather.Slots = []Slot{slot, slot, slot}
 	c.Gather.Slots[0].Field = "Pine Tree"
 	c.Gather.Return, c.Gather.Sprinkler, c.Gather.SprinklerType = "walk", "default", "basic"
@@ -293,7 +294,7 @@ func Sanitize(c Config) Config {
 			s.Sprinkler = "default"
 		}
 		s.SprinklerDist = min(max(s.SprinklerDist, 0), 10)
-		for _, v := range []*string{&s.InvertFB, &s.InvertLR} {
+		for _, v := range []*string{&s.InvertFB, &s.InvertLR, &s.ShiftLock} {
 			if *v != "on" && *v != "off" {
 				*v = "default"
 			}

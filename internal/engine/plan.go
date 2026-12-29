@@ -8,6 +8,7 @@ import (
 
 	"lune/internal/config"
 	"lune/internal/natro"
+	"lune/internal/patterns"
 )
 
 func tilesToTime(tiles, speed float64) time.Duration {
@@ -30,6 +31,7 @@ type gatherPlan struct {
 	minutes                           int
 	until                             int
 	invertFB, invertLR                bool
+	shiftLock                         bool   // gather with Shift Lock on (Natro's "Gather w/Shift-Lock")
 	ret                               string // walk | reset
 }
 
@@ -74,6 +76,12 @@ func planFor(s config.Slot, cfg config.Config) gatherPlan {
 	}
 	if s.InvertLR == "on" || s.InvertLR == "off" {
 		p.invertLR = s.InvertLR == "on"
+	}
+	// Shift Lock: the field's default, or what the pattern itself asks for in its @Settings
+	// (Kettle asks for it), unless the slot says otherwise
+	p.shiftLock = d.ShiftLock == 1 || patterns.WantsShiftLock(p.pattern)
+	if s.ShiftLock == "on" || s.ShiftLock == "off" {
+		p.shiftLock = s.ShiftLock == "on"
 	}
 	p.ret = cfg.Gather.Return
 	if s.Return == "walk" || s.Return == "reset" {

@@ -275,6 +275,7 @@ function renderSlots() {
         <label>Distance<select data-path="gather.slots.${i}.sprinkler_dist" data-type="int">${dflt(d && d.distance)}${[1,2,3,4,5,6,7,8,9,10].map((n) => `<option value="${n}">${n}</option>`).join("")}</select></label>
         <label>Flip forward/back<select data-path="gather.slots.${i}.invert_fb">${onOff(d && d.invertFB)}</select></label>
         <label>Flip left/right<select data-path="gather.slots.${i}.invert_lr">${onOff(d && d.invertLR)}</select></label>
+        <label title="Natro's Gather w/ Shift-Lock. Some patterns, like Kettle, are made for it. Turn on Shift Lock Switch in Roblox's settings first.">Shift Lock<select data-path="gather.slots.${i}.shift_lock"><option value="default">Default${d && d.shiftlock ? " (on)" : " (off, or what the pattern asks for)"}</option><option value="on">On while gathering</option><option value="off">Off</option></select></label>
         <label>Return<select data-path="gather.slots.${i}.return"><option value="default">Gather setting (${cfg.gather.return === "reset" ? "Reset" : "Walk"})</option><option value="walk">Walk</option><option value="reset">Reset</option></select></label>
       </div>
     </div>`;
@@ -442,7 +443,7 @@ async function flushAll() {
 window.LuneApp.flushAll = flushAll;
 
 function previewConfig() { // browser preview only (no Go backend); same shape as config.Defaults()
-  const slot = { field: "None", mode: "pattern", pattern: "default", size: "default", minutes: 10, backpack: 95, reps: 0, camera: "default", turns: 0, sprinkler: "default", sprinkler_dist: 0, invert_fb: "default", invert_lr: "default", return: "default" };
+  const slot = { field: "None", mode: "pattern", pattern: "default", size: "default", minutes: 10, backpack: 95, reps: 0, camera: "default", turns: 0, sprinkler: "default", sprinkler_dist: 0, invert_fb: "default", invert_lr: "default", return: "default", shift_lock: "default" };
   return { version: 1, gather: { slots: [{ ...slot, field: "Pine Tree" }, { ...slot }, { ...slot }], return: "walk", sprinkler: "default", sprinkler_type: "basic", travel: "walk", hive_bees: 50 }, quests: { spirit: false, polar: false, black: false, brown: false, riley: false, bucko: false, honey: false, order: "spirit_first" }, collect: { clock: true, wealth_shrine: false, dispensers: true, ant_pass: false, boosters: false, shrine_item: "Treat", shrine_amount: 15000 }, kill: { ladybugs: false, rhinos: false, spider: false, mantis: false, scorpions: false, werewolf: false }, webhook: { url: "", every_min: 5, screenshots: true, ping_user: "", quest_pings: true, name: "", avatar: "" }, settings: { hive_slot: 1, move_speed: 28, key_delay_ms: 20, accent: "#F7A52F", ui_scale: 100, hive_orient: "vertical", last_tab: "", log_limit: 1000, auto_backup: true, profile: "", reopen_last: true, window_size: "compact", stay_on_top: false }, hotkeys: { start: "F1", pause: "F2", stop: "F3" } };
 }
 window.LuneApp.previewConfig = previewConfig;

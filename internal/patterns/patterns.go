@@ -29,6 +29,24 @@ const maxSize = 256 << 10
 
 func init() { config.PatternExists = Exists }
 
+var shiftRe = regexp.MustCompile(`"PatternShift"\s*:\s*1\b`)
+
+// WantsShiftLock reports whether a pattern's header asks to be gathered with Shift Lock on
+// ("PatternShift":1 in its @Settings line, as Kettle does).
+func WantsShiftLock(name string) bool {
+	src, err := Get(name)
+	if err != nil {
+		return false
+	}
+	head := src
+	if i := strings.Index(src, "**/"); i > 0 && i < 4000 {
+		head = src[:i]
+	} else if len(head) > 4000 {
+		head = head[:4000]
+	}
+	return strings.Contains(head, "@Settings") && shiftRe.MatchString(head)
+}
+
 // Dir is where custom patterns live.
 func Dir() string { return filepath.Join(config.Dir(), "patterns") }
 

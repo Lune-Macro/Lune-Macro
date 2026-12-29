@@ -52,3 +52,17 @@ func TestImport(t *testing.T) {
 		t.Fatal("deleted a built-in")
 	}
 }
+
+func TestWantsShiftLock(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("APPDATA", dir)
+	os.MkdirAll(Dir(), 0o755)
+	os.WriteFile(filepath.Join(Dir(), "Kettle.ahk"), []byte("/**\n *  @Settings {\"Name\":\"Pine Tree\",\"Pattern\":\"Kettle\",\"PatternShift\":1,\"PatternSize\":\"M\"}\n**/\nnm_Walk(1, FwdKey)\n"), 0o644)
+	os.WriteFile(filepath.Join(Dir(), "Plain.ahk"), []byte("nm_Walk(1, FwdKey) ; \"PatternShift\":1 in a comment far from a header\n"), 0o644)
+	if !WantsShiftLock("Kettle") || !WantsShiftLock("kettle") {
+		t.Error("Kettle asks for Shift Lock")
+	}
+	if WantsShiftLock("Plain") || WantsShiftLock("Snake") || WantsShiftLock("nope") {
+		t.Error("only patterns with an @Settings header asking for it")
+	}
+}
