@@ -104,6 +104,11 @@ type Config struct {
 		Name        string `json:"name"`   // posts as this name; empty = the webhook's own name
 		Avatar      string `json:"avatar"` // image URL; empty = the webhook's own picture
 	} `json:"webhook"`
+	Bot struct { // a Discord bot to control Lune from Discord
+		Enabled bool   `json:"enabled"`
+		Token   string `json:"token"` // the bot's token, from the Discord Developer Portal
+		Users   string `json:"users"` // Discord user IDs allowed to use it, comma separated
+	} `json:"bot"`
 	Settings struct {
 		HiveSlot   int     `json:"hive_slot"`
 		MoveSpeed  float64 `json:"move_speed"` // exact in-game movement speed, e.g. 33.35

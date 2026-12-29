@@ -43,6 +43,7 @@ type App struct {
 	ready   bool
 	hkKeys  [3]string
 	closing bool // set by WinClose after the interface has saved
+	bot     botState
 }
 
 type Info struct {
@@ -59,7 +60,7 @@ func NewApp() *App {
 		a.Log("error", warn)
 	}
 	a.eng = engine.New(a.config, a.Log)
-	a.eng.OnState = func(s engine.State, why string) { a.emit("state", string(s), why) }
+	a.eng.OnState = func(s engine.State, why string) { a.noteBotState(s); a.emit("state", string(s), why) }
 	if h, ok := engine.LoadHoney(honeyPath()); ok {
 		a.eng.RestoreHoney(h)
 	}
@@ -68,7 +69,7 @@ func NewApp() *App {
 		a.saveHoney(h, h.State == "stopped") // right away on a stop, every 15 s while tracking
 	}
 	a.eng.OnQuests = func(q []quests.Quest) { a.emit("quests", q) }
-	a.eng.OnField = func(f, why string) { a.emit("field", f, why) }
+	a.eng.OnField = func(f, why string) { a.noteBotField(f, why); a.emit("field", f, why) }
 	return a
 }
 
@@ -85,6 +86,7 @@ func (a *App) startup(ctx context.Context) {
 		runtime.WindowSetPosition(ctx, w.X, w.Y)
 	}
 	go engine.Safe(a.Log, "the daily backup", a.autoBackup)
+	a.applyBot()
 }
 
 // saveWindow records size/position/maximized and writes the config.
@@ -122,6 +124,7 @@ func (a *App) beforeClose(ctx context.Context) bool {
 }
 
 func (a *App) shutdown(context.Context) {
+	a.stopBot()
 	a.eng.Stop()
 	a.saveHoney(a.eng.Honey(), true)
 	a.hk.Stop()
@@ -153,6 +156,7 @@ func (a *App) emit(name string, data ...any) {
 func (a *App) Log(kind, text string) {
 	stamp := time.Now().Format("15:04:05")
 	logFile(kind, text)
+	a.noteBotLog(kind, stamp, text)
 	if a.eng != nil {
 		a.eng.HookLog(kind, text) // warnings and errors also go to Discord while the macro runs
 	}
@@ -220,6 +224,7 @@ func (a *App) SaveConfig(c config.Config) error {
 	a.cfg = c
 	a.mu.Unlock()
 	a.applyHotkeys(c)
+	a.applyBot()
 	if a.ctx != nil && old.WinSize != c.Settings.WinSize {
 		w, h := config.WinSize(c)
 		runtime.WindowSetSize(a.ctx, w, h)

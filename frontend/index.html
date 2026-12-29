@@ -28,7 +28,7 @@
     </nav>
     <span class="rail-sep"></span>
     <a class="rail-foot" href="https://discord.gg/P6Z3xewhE6" target="_blank" title="Discord"><svg viewBox="0 0 24 24"><path d="M8 17c-2 0-4-1-5-2 0-4 1-8 3-10 1-.5 2-1 3-1l1 1.5h4L15 4c1 0 2 .5 3 1 2 2 3 6 3 10-1 1-3 2-5 2l-1-2"/><circle cx="9" cy="11.5" r="1.2"/><circle cx="15" cy="11.5" r="1.2"/></svg></a>
-    <span class="ver" id="ver">v0.17.4</span>
+    <span class="ver" id="ver">v0.18.0</span>
   </aside>
 
   <div class="main">
@@ -468,6 +468,13 @@
           <div class="row"><div class="grow"><b>Ping on finished quests</b><span>Ping you when Lune hands in a quest.</span></div><label class="tg"><input type="checkbox" data-path="webhook.quest_pings"><span></span></label></div>
         </div>
         <div class="row-actions"><button class="btn" data-reset="webhook">Reset notifications</button></div>
+        <div class="label">Discord bot</div>
+        <div class="card note">Control Lune from Discord with slash commands: /status, /start, /pause, /stop, /honey, /screenshot, /quests and /log. Make a bot at discord.com/developers (New Application → Bot → Reset Token), paste its token here, and add your user ID below. Then invite it to a server, or install it to your account (Installation → User Install) to use it anywhere. The guide on Lune's website walks through it.</div>
+        <div class="list">
+          <div class="row"><div class="grow"><b>Discord bot</b><span>Connects while Lune is open.</span></div><label class="tg"><input type="checkbox" data-path="bot.enabled"><span></span></label></div>
+          <div class="row"><div class="grow"><b>Bot token</b><span>Keep it secret: anyone with it can run your bot. It's saved only on this PC.</span></div><input type="password" autocomplete="off" spellcheck="false" placeholder="Paste the bot's token" data-path="bot.token"></div>
+          <div class="row"><div class="grow"><b>Allowed user IDs</b><span>Only these Discord users can use the commands. Separate several with commas. (Discord → Settings → Advanced → Developer Mode, then right-click your name → Copy User ID.)</span></div><input type="text" spellcheck="false" placeholder="e.g. 123456789012345678" data-path="bot.users"></div>
+        </div>
       </section>
       <section class="page" data-tab="settings" data-sub="data" data-label="Data" data-ic="box">
         <div class="label">Backups</div>
