@@ -31,7 +31,7 @@ Because of that, Lune is released under the **GNU General Public License v3.0** 
 
 ## Download
 
-There's no public release yet. Builds will be published under [Releases](../../releases) and on the [download page](https://lune-macro.github.io/download/).
+The newest build is on the [download page](https://lune-macro.github.io/download/).
 
 ## Building from source
 
@@ -41,7 +41,7 @@ You need [Go 1.24+](https://go.dev/dl/). No C compiler or Wails CLI is needed.
 ./scripts/build.sh
 # or, on any OS:
 
-**Download:** [lune-macro.github.io/download](https://lune-macro.github.io/download/). v0.11.0 is an early test build, a work in progress. Report problems in the [Discord](https://discord.gg/P6Z3xewhE6).
+**Download:** [lune-macro.github.io/download](https://lune-macro.github.io/download/). The current build is an early test build, a work in progress. Report problems in the [Discord](https://discord.gg/P6Z3xewhE6).
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags desktop,production -trimpath -ldflags "-s -w -H windowsgui" -o build/Lune.exe .
 ```
 
