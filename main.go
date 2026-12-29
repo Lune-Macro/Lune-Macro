@@ -21,7 +21,7 @@ import (
 // Rebrand: change these (plus frontend/icon.png and build/icon.ico).
 const (
 	AppName = "Lune"
-	Version = "0.16.3"
+	Version = "0.16.4"
 )
 
 //go:embed all:frontend

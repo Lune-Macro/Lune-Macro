@@ -278,36 +278,41 @@
         ig.drawImage(img, 0, 0, ICPX, ICPX);
         const src = ig.getImageData(0, 0, ICPX, ICPX).data;
         const px = (x, y) => { const i = (y * ICPX + x) * 4; return [src[i], src[i + 1], src[i + 2]]; };
-        // 2. the background colour along each side, read a few pixels in from the edge and smoothed
-        //    with a wide median, so thin details (stripes, hair) don't leak out into the cell
-        const IN = 5, W = 22;
-        const side = (f) => Array.from({ length: ICPX }, (_, t) => f(t));
-        const raw = [side((t) => px(t, IN)), side((t) => px(ICPX - 1 - IN, t)), side((t) => px(t, ICPX - 1 - IN)), side((t) => px(IN, t))]; // top, right, bottom, left
-        const med = (arr) => arr.map((_, t) => [0, 1, 2].map((ch) => {
-          const v = [];
-          for (let k = Math.max(0, t - W); k <= Math.min(ICPX - 1, t + W); k++) v.push(arr[k][ch]);
-          v.sort((p, q) => p - q);
-          return v[v.length >> 1];
-        }));
-        const [top, right, bottom, left] = raw.map(med);
-        // 3. fill the cell: each pixel takes the smoothed colour of the nearest point on the icon's edge
+        // 2. the background colour at each corner: the most common colour in a band just inside the
+        //    icon's edge around that corner. Counting (not stretching edge pixels outward) means
+        //    stripes, hair and other details at the edge can't smear into streaks.
+        const IN = 3, BAND = 8, half = ICPX >> 1;
+        const corner = (cx, cy) => { // cx, cy: 0 = left/top half, 1 = right/bottom half
+          const buckets = new Map();
+          const add = (x, y) => {
+            const [r, gg, b] = px(x, y), key = (r >> 4) << 8 | (gg >> 4) << 4 | (b >> 4);
+            const e = buckets.get(key) || [0, 0, 0, 0];
+            e[0]++; e[1] += r; e[2] += gg; e[3] += b; buckets.set(key, e);
+          };
+          const xs = cx ? [half, ICPX] : [0, half], ys = cy ? [half, ICPX] : [0, half];
+          for (let x = xs[0]; x < xs[1]; x++) for (let k = IN; k < IN + BAND; k++) add(x, cy ? ICPX - 1 - k : k);
+          for (let y = ys[0]; y < ys[1]; y++) for (let k = IN; k < IN + BAND; k++) add(cx ? ICPX - 1 - k : k, y);
+          let best = null;
+          for (const e of buckets.values()) if (!best || e[0] > best[0]) best = e;
+          return [best[1] / best[0], best[2] / best[0], best[3] / best[0]];
+        };
+        const TL = corner(0, 0), TR = corner(1, 0), BL = corner(0, 1), BR = corner(1, 1);
+        // 3. fill the cell with the four corner colours blended smoothly (flat in the middle of each side)
         const c = document.createElement("canvas");
         c.width = c.height = PAD;
         const g = c.getContext("2d", { willReadFrequently: true });
         const o = (PAD - ICPX) / 2;
         const id = g.createImageData(PAD, PAD), d = id.data;
-        const mix = (p, q, f) => [0, 1, 2].map((k) => p[k] + (q[k] - p[k]) * f);
+        const ease = (t) => { t = Math.min(1, Math.max(0, (t - 0.3) / 0.4)); return t * t * (3 - 2 * t); };
         for (let y = 0; y < PAD; y++) {
+          const v = ease(y / (PAD - 1));
           for (let x = 0; x < PAD; x++) {
-            const sx = Math.min(ICPX - 1, Math.max(0, x - o)), sy = Math.min(ICPX - 1, Math.max(0, y - o));
-            // distance outside each side decides which side's colour wins (blend near the corners)
-            const dx = x < o ? o - x : x >= o + ICPX ? x - o - ICPX + 1 : 0, dy = y < o ? o - y : y >= o + ICPX ? y - o - ICPX + 1 : 0;
-            const hc = x - o < ICPX / 2 ? left[sy] : right[sy], vc = y - o < ICPX / 2 ? top[sx] : bottom[sx];
-            let col;
-            if (!dx && !dy) col = hc.map((v, k) => (v + vc[k]) / 2);
-            else col = mix(hc, vc, dy / (dx + dy));
-            const i = (y * PAD + x) * 4;
-            d[i] = col[0]; d[i + 1] = col[1]; d[i + 2] = col[2]; d[i + 3] = 255;
+            const u = ease(x / (PAD - 1)), i = (y * PAD + x) * 4;
+            for (let k = 0; k < 3; k++) {
+              const top = TL[k] + (TR[k] - TL[k]) * u, bot = BL[k] + (BR[k] - BL[k]) * u;
+              d[i + k] = top + (bot - top) * v;
+            }
+            d[i + 3] = 255;
           }
         }
         g.putImageData(id, 0, 0);
@@ -327,6 +332,7 @@
     img.src = url;
     return "";
   }
+  window.LuneHivePad = (url) => paddedFor(url); // for tests: the cell image for an icon ("" until ready)
 
   function renderHive(pop) {
     if (!S.orient) S.orient = "vertical";
