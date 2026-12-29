@@ -31,7 +31,7 @@ runs the server: help, moderation, logs, automod, suggestions, bug reports and a
 
 | Area | Commands |
 |---|---|
-| Help | automatic "go to #help" replies, `/faq`, `/helpguide`, `/resolve`, `/helpdetect` |
+| Help | automatic "go to #help" replies (see below), `/faq`, `/helpguide`, `/resolve`, `/helpdetect` |
 | Moderation | `/warn` `/warnings` `/clearwarnings` `/timeout` `/untimeout` `/kick` `/ban` (optional duration) `/unban` `/purge` `/slowmode` `/lock` `/unlock` `/modlogs` `/modstats` `/case` `/note` |
 | Automod | `/automod` (spam, duplicates, mass mentions, invites, links, phishing, banned words, caps, emoji, repeated characters, new accounts, raid mode), `/regex` |
 | Info | `/avatar` `/banner` `/userinfo` `/serverinfo` `/roleinfo` `/channelinfo` `/botinfo` `/ping` |
@@ -45,6 +45,24 @@ Most commands also work as messages with the prefix (`!` by default) or by menti
 
 Staff commands need **Moderate Members** (or a staff role set in /setup); config needs
 **Administrator** or **Manage Server**. Kicks, bans, purges and resets ask for a confirmation.
+
+## Help detection
+
+Once a help channel is picked in `/setup`, the bot notices people asking for help with Lune in
+normal chat and replies with a pointer to it. It only ever replies: it never makes posts, threads,
+tickets or channels.
+
+- About 1,400 built-in phrases in eight categories (general help, Lune not working, installing,
+  errors and crashes, macro problems, settings, updates, indirect questions), each with its own answer.
+- Reads messages the way people type them: typos (`hepl`, `crashng`), slang (`plz`, `any1`, `ion know`,
+  `ts isnt working`), missing apostrophes, repeated letters, extra words in between.
+- Context: vague messages ("it closes immediately", "can someone help") only count when they mention
+  Lune, or the same person just did. It stays quiet for "help me choose a username", "this game needs
+  help", "nvm fixed it", "lune is great", jokes, the same message twice, and people staff are already helping.
+- `/helpdetect`: `status`, `test`, `settings` (on/off, cooldowns, answer staff), `sensitivity`
+  (low/normal/high), `add` / `edit` / `remove` / `restore` phrases (yours add to the built-in ones),
+  `phrases`, `category` on/off, `response` (per-category answers with `{help}` `{user}` `{download}`),
+  `ignore`, `stats`, `reset`.
 
 ## Notes
 

@@ -66,6 +66,21 @@ type HelpConfig struct {
 	Ignore        Ignore     `json:"ignore"`
 	GuideMessage  string     `json:"guide_message"` // pinned guide's message ID
 	AnswerStaff   bool       `json:"answer_staff"`  // also answer staff (handy for testing)
+
+	Version     int               `json:"version"`     // 2 = phrase database (older configs had per-server regex rules)
+	Sensitivity string            `json:"sensitivity"` // low | normal | high
+	Custom      []HelpPhrase      `json:"custom"`      // the server's own phrases, on top of the built-in ones
+	Disabled    []string          `json:"disabled"`    // built-in phrases turned off, and "cat:<category>" for whole categories
+	Responses   map[string]string `json:"responses"`   // category -> response template
+}
+
+// HelpPhrase is a server's own detection phrase (or regex, with Regex set).
+type HelpPhrase struct {
+	ID       int    `json:"id"`
+	Text     string `json:"text"`
+	Regex    bool   `json:"regex"`
+	Category string `json:"category"`
+	Enabled  bool   `json:"enabled"`
 }
 
 type ModConfig struct {
@@ -121,7 +136,7 @@ type AutoResponder struct {
 func DefaultConfig() GuildConfig {
 	return GuildConfig{
 		Prefix:  "!",
-		Help:    HelpConfig{Enabled: true, CooldownMin: 10, ChannelQuietS: 120, Rules: DefaultHelpRules()},
+		Help:    HelpConfig{Enabled: true, CooldownMin: 10, ChannelQuietS: 120, Version: 2, Sensitivity: sensNormal, Responses: map[string]string{}},
 		Automod: DefaultAutomod(),
 		Regex:   []RegexRule{},
 		Welcome: WelcomeConfig{
@@ -158,6 +173,25 @@ func (c *GuildConfig) fill() {
 	}
 	if c.Help.ChannelQuietS == 0 {
 		c.Help.ChannelQuietS = d.Help.ChannelQuietS
+	}
+	if len(c.Help.Rules) > 0 || c.Help.Version < 2 {
+		// older versions stored regex rules per server; keep only ones an admin added
+		for _, r := range c.Help.Rules {
+			if legacyHelpRule[r.ID] {
+				continue
+			}
+			for _, p := range r.Patterns {
+				c.Help.Custom = append(c.Help.Custom, HelpPhrase{ID: len(c.Help.Custom) + 1, Text: p, Regex: true, Category: catGeneral, Enabled: r.Enabled})
+			}
+		}
+		c.Help.Rules = nil
+		c.Help.Version = 2
+	}
+	if c.Help.Sensitivity == "" {
+		c.Help.Sensitivity = sensNormal
+	}
+	if c.Help.Responses == nil {
+		c.Help.Responses = map[string]string{}
 	}
 	if c.Starboard.Emoji == "" {
 		c.Starboard = d.Starboard
@@ -203,6 +237,15 @@ func (c *configs) edit(guild string, fn func(*GuildConfig) error) (GuildConfig, 
 	g.FAQ = append([]FAQEntry(nil), g.FAQ...)
 	g.Responses = append([]AutoResponder(nil), g.Responses...)
 	g.Help.Rules = append([]HelpRule(nil), g.Help.Rules...)
+	g.Help.Custom = append([]HelpPhrase(nil), g.Help.Custom...)
+	g.Help.Disabled = append([]string(nil), g.Help.Disabled...)
+	g.Help.Ignore.Channels = append([]string(nil), g.Help.Ignore.Channels...)
+	g.Help.Ignore.Roles = append([]string(nil), g.Help.Ignore.Roles...)
+	hr := map[string]string{}
+	for k, v := range g.Help.Responses {
+		hr[k] = v
+	}
+	g.Help.Responses = hr
 	g.Automod.Rules = cloneRules(g.Automod.Rules)
 	cp := map[string]string{}
 	for k, v := range g.CmdPerms {

@@ -370,7 +370,10 @@ var confirmActions = map[string]func(c *Ctx) error{
 		return c.Update(Embed(colGood, "", "The FAQ is back to the defaults."))
 	},
 	"hdreset": func(c *Ctx) error {
-		_, err := c.B.editConfig(c, "Reset support detection rules", func(g *GuildConfig) error { g.Help.Rules = DefaultHelpRules(); return nil })
+		_, err := c.B.editConfig(c, "Reset help detection", func(g *GuildConfig) error {
+			g.Help.Custom, g.Help.Disabled, g.Help.Responses, g.Help.Sensitivity = nil, nil, map[string]string{}, sensNormal
+			return nil
+		})
 		if err != nil {
 			return err
 		}

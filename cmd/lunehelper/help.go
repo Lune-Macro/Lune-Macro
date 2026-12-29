@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -16,116 +15,21 @@ import (
 
 // HelpRule is one kind of support question. Patterns are matched against the normalized message
 // (lowercase, apostrophes dropped, typos fixed, abbreviations expanded).
+// HelpRule is how older versions stored detection rules (per server, as regex). They're read once
+// and turned into custom phrases; see GuildConfig.fill.
 type HelpRule struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
-	Patterns []string `json:"patterns"` // regex (RE2: no catastrophic backtracking possible)
-	Response string   `json:"response"` // {help} {getlune} {user}
+	Patterns []string `json:"patterns"`
+	Response string   `json:"response"`
 	Enabled  bool     `json:"enabled"`
 }
 
-// subject: something that's clearly about Lune or the user's own setup.
-const subj = `(lune|the macro|my macro|macro|it|the app|lune\.exe|the exe)`
+// legacyHelpRule: the default rules older versions saved into every server (not admin-made).
+var legacyHelpRule = map[string]bool{"install": true, "launch": true, "crash": true, "error": true, "broken": true, "behaviour": true, "general": true}
 
-func DefaultHelpRules() []HelpRule {
-	return []HelpRule{
-		{ID: "install", Name: "Installing / downloading", Enabled: true,
-			Patterns: []string{
-				`\b(how|where)\b.{0,25}\b(install|download|get|setup|set up)\b.{0,25}\b(lune|the macro|this macro|it)\b`,
-				`\b(download|install)\w* link\b`,
-				`\bwhere (is|do i get|can i get|to get) (lune|the macro|the download)\b`,
-			},
-			Response: "Need installation help? Check {getlune}!"},
-		{ID: "launch", Name: "Won't open / launch", Enabled: true,
-			Patterns: []string{
-				`\b` + subj + `\b.{0,25}\b(wont|cant|doesnt|dont|isnt|not|will not|can not|cannot)( even)? (open|launch|start|run|load)\w*`,
-				`\b(cant|cannot|can not|unable to)( even)? (open|launch|run|start) (lune|the macro|it|the app)\b`,
-				`\b(lune|the macro|it)\b.{0,15}\bwindows protected\b`,
-			},
-			Response: "Having trouble launching Lune? Head over to {help} and create a help post."},
-		{ID: "crash", Name: "Crashes / closing / freezing", Enabled: true,
-			Patterns: []string{
-				`\b(lune|the macro|my macro|macro|it|the app)\b.{0,25}\b(crash\w*|keeps closing|closes|closing( itself| on its own)?|closed (itself|on its own)|shuts? (down|off)|freez\w*|froze|not responding|stopped responding)\b`,
-				`\b(crash\w*|freez\w*)\b.{0,15}\b(lune|the macro|my macro)\b`,
-			},
-			Response: "Experiencing crashes? Make a help post in {help} and include your error message."},
-		{ID: "error", Name: "Error messages", Enabled: true,
-			Patterns: []string{
-				`\b(i|im|my|lune|the macro|it)\b.{0,30}\b(got|getting|get|gives|giving|says|showing|shows|popped up|throws|threw)\b.{0,15}\b(an |this |the |a )?(error|exception)\b`,
-				`\b(lune|macro)\b.{0,15}\berror\b`,
-				`\b(error|exception|crash report)\b.{0,40}\b(lune|the macro|my macro|macro)\b`,
-			},
-			Response: "Got an error? Make a help post in {help} with a screenshot of it and your Lune version."},
-		{ID: "broken", Name: "Broken / not working", Enabled: true,
-			Patterns: []string{
-				`\b(lune|the macro|my macro|macro|it)\b.{0,25}\b(broken|broke|bugged|bugging|glitch\w*|not working|doesnt work|dont work|isnt working|stopped working|wont work|not doing anything|does nothing|messed up|is down)\b`,
-				`\b(broken|bugged)\b.{0,10}\b(lune|the macro)\b`,
-			},
-			Response: "Having issues with Lune? Create a help post in {help} and someone can help you out."},
-		{ID: "behaviour", Name: "Not gathering / moving / reading", Enabled: true,
-			Patterns: []string{
-				`\b(lune|the macro|my macro|macro|it)\b.{0,25}\b(wont|doesnt|isnt|not|dont|never)( even)? (gather\w*|walk\w*|mov\w*|convert\w*|doing quests|do quests|read\w*|detect\w*|plac\w*|go(ing)? to (the )?(field|hive)|find\w* (roblox|the hive))`,
-				`\b(lune|macro)\b.{0,20}\b(stuck|walks? into|wrong field|wrong way)\b`,
-			},
-			Response: "Lune not doing what it should? Make a help post in {help} with your settings and a screenshot."},
-		{ID: "general", Name: "Asking for help with Lune", Enabled: true,
-			Patterns: []string{
-				`^(help|i need help|need help|can (someone|anyone|somebody) help( me)?|anyone (know|able to help))\b.{0,50}\b(lune|the macro|macro)\b`,
-				`\bhelp (me )?(with|w) (lune|the macro|my macro)\b`,
-			},
-			Response: "Need a hand with Lune? Create a help post in {help} and someone can help you out."},
-	}
-}
-
-// notAProblem: messages that mention a problem but aren't asking for help.
-var reNotAProblem = regexp.MustCompile(`\b(fixed|works now|working now|nvm|never ?mind|not broken|isnt broken|no longer|solved|got it working|figured it out|lol jk|jk)\b`)
-
-var abbreviations = map[string]string{
-	"pls": "please", "plz": "please", "u": "you", "ur": "your", "r": "are", "y": "why", "dl": "download",
-	"instal": "install", "instll": "install", "dwnload": "download", "donwload": "download", "downlaod": "download",
-	"wont": "wont", "dosent": "doesnt", "doesent": "doesnt", "dosnt": "doesnt", "doesn": "doesnt", "dnt": "dont",
-	"isn": "isnt", "cnt": "cant", "brokn": "broken", "borked": "broken", "wrking": "working", "workin": "working", "wroking": "working",
-	"opn": "open", "lauch": "launch", "luanch": "launch", "craash": "crash", "crsh": "crash", "crahs": "crash",
-	"crashs": "crashes", "crashin": "crashing", "crashign": "crashing", "eror": "error", "errror": "error", "erorr": "error",
-	"macr": "macro", "marco": "macro", "maco": "macro", "luen": "lune", "lnue": "lune", "frezes": "freezes", "freezin": "freezing",
-	"rn": "right now", "smth": "something", "sm": "some", "ppl": "people", "idk": "i dont know", "w/": "with",
-}
-
-// vocab is fixed for one-letter typos ("crashng", "brokne"...).
-var vocab = []string{"crash", "crashes", "crashing", "crashed", "broken", "working", "install", "download", "launch", "opening",
-	"freezing", "freezes", "error", "macro", "gathering", "converting", "detecting", "responding"}
-
-var (
-	reApos    = regexp.MustCompile(`['’‘` + "`" + `]`)
-	reSpaces  = regexp.MustCompile(`\s+`)
-	reNonText = regexp.MustCompile(`[^a-z0-9.?!/\s]`)
-)
-
-// normalize turns a message into the form the help patterns are written against.
-func normalize(s string) string {
-	s = strings.ToLower(s)
-	s = reApos.ReplaceAllString(s, "")
-	s = reNonText.ReplaceAllString(s, " ")
-	s = collapseRepeats(s)
-	words := strings.Fields(s)
-	for i, w := range words {
-		core := strings.TrimRight(w, ".?!")
-		tail := w[len(core):]
-		if v, ok := abbreviations[core]; ok {
-			words[i] = v + tail
-			continue
-		}
-		if len(core) >= 5 {
-			for _, v := range vocab {
-				if core != v && abs(len(core)-len(v)) <= 1 && lev(core, v) == 1 {
-					words[i] = v + tail
-					break
-				}
-			}
-		}
-	}
-	return reSpaces.ReplaceAllString(strings.Join(words, " "), " ")
-}
+// normalize is the detector's normalized text as one string (also used for FAQ and duplicate matching).
+func normalize(s string) string { return strings.Join(tokenize(s), " ") }
 
 // collapseRepeats turns 3+ of the same letter into one ("brokeeeen" -> "broken").
 func collapseRepeats(s string) string {
@@ -175,70 +79,6 @@ func lev(a, b string) int {
 	return prev[len(rb)]
 }
 
-// compiled help patterns, cached by source text.
-var (
-	hpMu    sync.Mutex
-	hpCache = map[string]*regexp.Regexp{}
-)
-
-func helpRe(p string) *regexp.Regexp {
-	hpMu.Lock()
-	defer hpMu.Unlock()
-	if r, ok := hpCache[p]; ok {
-		return r
-	}
-	r, err := regexp.Compile(p)
-	if err != nil {
-		r = nil
-	}
-	hpCache[p] = r
-	return r
-}
-
-// MatchHelp finds the first enabled rule the message matches ("" if none or if it isn't really a
-// support question). Rules are tried in the order they're listed.
-func MatchHelp(rules []HelpRule, text string) *HelpRule {
-	if len(text) < 6 || len(text) > 600 {
-		return nil
-	}
-	n := normalize(text)
-	if len(strings.Fields(n)) < 2 || reNotAProblem.MatchString(n) {
-		return nil
-	}
-	for i := range rules {
-		r := &rules[i]
-		if !r.Enabled {
-			continue
-		}
-		for _, p := range r.Patterns {
-			if re := helpRe(p); re != nil && re.MatchString(n) {
-				return r
-			}
-		}
-	}
-	return nil
-}
-
-// phrasesToPattern turns admin-friendly trigger phrases ("wont open; cant launch") into a pattern.
-func phrasesToPattern(s string) string {
-	var parts []string
-	for _, p := range strings.FieldsFunc(s, func(r rune) bool { return r == ';' || r == '\n' }) {
-		p = normalize(strings.TrimSpace(p))
-		if p == "" {
-			continue
-		}
-		words := strings.Fields(p)
-		for i, w := range words {
-			words[i] = regexp.QuoteMeta(w)
-		}
-		parts = append(parts, strings.Join(words, `\s+`))
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return `\b(` + strings.Join(parts, "|") + `)\b`
-}
-
 func (b *Bot) helpVars(g GuildConfig, user string) map[string]string {
 	help := "the help channel"
 	if g.HelpChannel != "" {
@@ -248,34 +88,75 @@ func (b *Bot) helpVars(g GuildConfig, user string) map[string]string {
 	if g.GetLuneChannel != "" {
 		get = "<#" + g.GetLuneChannel + ">"
 	}
-	return map[string]string{"help": help, "getlune": get, "user": "<@" + user + ">"}
+	dl := site + "/download/"
+	if f, _ := getFeed(); f != nil && f.DownloadURL != "" {
+		dl = f.DownloadURL
+	}
+	return map[string]string{"help": help, "getlune": get, "user": "<@" + user + ">", "download": dl}
 }
 
-// helpDetect answers support questions asked outside the help channel.
+// helpDetect answers support questions asked outside the help channel: it only ever replies with a
+// pointer to the help channel (it never creates posts, threads or channels).
 func (b *Bot) helpDetect(m *discordgo.Message, g GuildConfig, parent string) {
+	now := time.Now()
+	staff := b.isStaff(m.GuildID, m.ChannelID, m.Member)
+	var engaged []string
+	for _, u := range m.Mentions {
+		engaged = append(engaged, u.ID)
+	}
+	if m.ReferencedMessage != nil && m.ReferencedMessage.Author != nil {
+		engaged = append(engaged, m.ReferencedMessage.Author.ID)
+	}
+	// remember this message's context afterwards, so it isn't its own context
+	defer b.hmem.note(m.GuildID, m.ChannelID, m.Author.ID, m.Content, staff, engaged, now)
+
 	h := g.Help
 	if !h.Enabled || g.HelpChannel == "" || m.ChannelID == g.HelpChannel || parent == g.HelpChannel {
 		return
 	}
-	if ignored(h.Ignore, m.ChannelID, parent, m.Member, m.Author.ID) || (!h.AnswerStaff && b.isStaff(m.GuildID, m.ChannelID, m.Member)) {
+	if _, err := b.S.State.Channel(g.HelpChannel); err != nil {
+		if _, err := b.S.Channel(g.HelpChannel); err != nil {
+			if b.hmem.shouldWarn(m.GuildID, now) {
+				b.botLog(m.GuildID, colBad, "Help channel missing", "Help detection is paused: the help channel no longer exists. Pick a new one in `/setup`.")
+			}
+			return
+		}
+	}
+	if ignored(h.Ignore, m.ChannelID, parent, m.Member, m.Author.ID) || (!h.AnswerStaff && staff) {
 		return
 	}
-	r := MatchHelp(h.Rules, m.Content)
-	if r == nil {
+	// someone from staff is already helping them, or they're replying to staff: don't interrupt
+	if b.hmem.staffBusy(m.GuildID, m.ChannelID, m.Author.ID, now) {
 		return
 	}
-	// one answer per user per cooldown, and not the same answer twice in a row in a channel
+	if r := m.ReferencedMessage; r != nil && r.Author != nil && !r.Author.Bot && r.Author.ID != m.Author.ID {
+		if rm, err := b.S.State.Member(m.GuildID, r.Author.ID); err == nil && b.isStaff(m.GuildID, m.ChannelID, rm) {
+			return
+		}
+	}
+	d, _ := DetectHelp(h, m.Content, b.hmem.signals(m.GuildID, m.ChannelID, m.Author.ID, now))
+	if d == nil {
+		return
+	}
+	// the same message again (copy-paste, spam) is never answered twice
+	if b.hmem.repeat(m.GuildID, m.Author.ID, m.Content, now) {
+		return
+	}
 	if b.hcd.hit("u"+m.GuildID+m.Author.ID, time.Duration(h.CooldownMin)*time.Minute) > 0 {
 		return
 	}
-	if b.hcd.hit("c"+m.ChannelID+r.ID, time.Duration(h.ChannelQuietS)*time.Second) > 0 {
+	if b.hcd.hit("c"+m.ChannelID+d.Category, time.Duration(h.ChannelQuietS)*time.Second) > 0 {
 		return
 	}
-	text := fillTemplate(r.Response, b.helpVars(g, m.Author.ID))
+	if b.hcd.hit("ch"+m.ChannelID, 20*time.Second) > 0 { // never flood one channel
+		return
+	}
+	text := fillTemplate(helpResponse(h, d.Category), b.helpVars(g, m.Author.ID))
 	_, err := b.S.ChannelMessageSendComplex(m.ChannelID, &discordgo.MessageSend{Content: text, Reference: m.Reference(),
 		AllowedMentions: &discordgo.MessageAllowedMentions{}})
 	if err == nil {
 		b.stat(m.GuildID, "help", 1)
+		b.stat(m.GuildID, "help_"+d.Category, 1)
 	}
 }
 
@@ -500,98 +381,107 @@ func (b *Bot) helpCommands() []*Command {
 				}
 				return nil
 			}},
-		{Name: "helpdetect", Desc: "Manage support detection rules", Category: "Help", Perm: PermAdmin,
+		{Name: "helpdetect", Desc: "Manage help detection (points people asking for help to the help channel)", Category: "Help", Perm: PermAdmin,
 			Options: []*discordgo.ApplicationCommandOption{
-				sub("list", "Show the rules"),
-				sub("test", "Check which rule a message would trigger", optStr("message", "A sample message", true)),
-				sub("add", "Add a rule (opens a form)"),
-				sub("edit", "Edit a rule", &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "rule", Description: "Which rule", Required: true, Autocomplete: true}),
-				sub("toggle", "Turn a rule on or off", &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "rule", Description: "Which rule", Required: true, Autocomplete: true}),
-				sub("remove", "Remove a rule", &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "rule", Description: "Which rule", Required: true, Autocomplete: true}),
-				sub("settings", "Turn detection on/off and set cooldowns", optBool("enabled", "Detection on", false), optInt("user_cooldown", "Minutes before answering the same person again", false, 1, 1440), optInt("channel_quiet", "Seconds before the same answer in the same channel", false, 10, 3600), optBool("answer_staff", "Answer staff too (off by default; handy for testing)", false)),
+				sub("status", "Show how help detection is set up"),
+				sub("test", "Check whether a message would be detected", optStr("message", "A sample message", true),
+					optBool("context", "Pretend they mentioned Lune just before", false)),
+				sub("settings", "Turn detection on/off and set cooldowns", optBool("enabled", "Detection on", false),
+					optInt("user_cooldown", "Minutes before answering the same person again", false, 1, 1440),
+					optInt("channel_quiet", "Seconds before the same kind of answer in the same channel", false, 10, 3600),
+					optBool("answer_staff", "Answer staff too (off by default; handy for testing)", false)),
+				sub("sensitivity", "How much context vague messages need", optStr("level", "Low, normal or high", true, sensLow, sensNormal, sensHigh)),
+				sub("add", "Add your own phrase (or regex) on top of the built-in ones",
+					optStr("phrase", "e.g. \"cant find my hive\" (start with re: for a regex)", true), optStr("category", "Which kind of answer it gets", true, catChoiceList()...)),
+				sub("remove", "Turn off a built-in phrase, or delete one of yours", phraseOpt()),
+				sub("restore", "Turn a built-in phrase back on", phraseOpt()),
+				sub("edit", "Change a phrase (a built-in one is turned off and replaced by yours)", phraseOpt(),
+					optStr("new_phrase", "The new wording", true), optStr("category", "Which kind of answer it gets", false, catChoiceList()...)),
+				sub("phrases", "List the phrases in a category", optStr("category", "Which category", true, catChoiceList()...), optInt("page", "Page", false, 1, 100)),
+				sub("category", "Turn a whole category on or off", optStr("category", "Which category", true, catChoiceList()...), optBool("enabled", "On", true)),
+				sub("response", "Change the answer for a category ({help} {user} {download}); leave text out to reset",
+					optStr("category", "Which category", true, catChoiceList()...), optStr("text", "The new answer", false)),
 				sub("ignore", "Ignore (or stop ignoring) a channel or role", optChan("channel", "Channel", false), optRole("role", "Role", false)),
-				sub("reset", "Go back to the default rules"),
+				sub("stats", "How often it answered, by category", optInt("days", "Days to count (default 30)", false, 1, 365)),
+				sub("reset", "Remove your phrases, responses and changes, back to the defaults"),
 			},
 			Run: b.cmdHelpDetect},
 	}
 }
 
+func phraseOpt() *discordgo.ApplicationCommandOption {
+	return &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "phrase", Description: "Which phrase", Required: true, Autocomplete: true}
+}
+
 func (b *Bot) cmdHelpDetect(c *Ctx) error {
 	g := c.Cfg()
-	find := func(id string) *HelpRule {
-		for i := range g.Help.Rules {
-			if g.Help.Rules[i].ID == id || strings.EqualFold(g.Help.Rules[i].Name, id) {
-				return &g.Help.Rules[i]
-			}
-		}
-		return nil
-	}
+	h := g.Help
 	switch c.Sub {
-	case "list":
-		var lines []string
-		for _, r := range g.Help.Rules {
-			st := "on"
-			if !r.Enabled {
-				st = "off"
-			}
-			lines = append(lines, fmt.Sprintf("`%s` **%s** (%s) · %d pattern(s)\n> %s", r.ID, r.Name, st, len(r.Patterns), trunc(r.Response, 120)))
-		}
-		state := "on"
-		if !g.Help.Enabled {
+	case "status", "":
+		state := "**on**"
+		if !h.Enabled {
 			state = "**off**"
 		}
-		head := fmt.Sprintf("Detection is %s. Help channel: %s. Cooldown: %d min per person, %ds per channel. Staff: %s.\n\n", state, chanOr(g.HelpChannel), g.Help.CooldownMin, g.Help.ChannelQuietS, map[bool]string{true: "answered", false: "not answered"}[g.Help.AnswerStaff])
-		return c.Reply(Embed(colDark, "Support detection", trunc(head+strings.Join(lines, "\n"), 4000)), true)
-	case "test":
-		msg := c.Str("message")
-		r := MatchHelp(g.Help.Rules, msg)
-		norm := "`" + trunc(normalize(msg), 300) + "`"
-		if r == nil {
-			return c.Info("No rule matches.\nRead as: " + norm)
-		}
-		return c.Info(fmt.Sprintf("Matches **%s** (`%s`) and would reply:\n> %s\nRead as: %s", r.Name, r.ID, fillTemplate(r.Response, b.helpVars(g, c.User.ID)), norm))
-	case "add":
-		return c.Modal("hd:new", "New detection rule",
-			ti("name", "Name", "", true, false, 60),
-			ti("phrases", "Trigger phrases (one per line) or re: regex", "", true, true, 1500),
-			ti("response", "Reply ({help}, {getlune}, {user})", "", true, true, 400))
-	case "edit":
-		r := find(c.Str("rule"))
-		if r == nil {
-			return c.Fail("No rule with that ID.")
-		}
-		return c.Modal("hd:edit:"+r.ID, "Edit rule", ti("name", "Name", r.Name, true, false, 60),
-			ti("phrases", "Patterns (one per line; re: for regex)", "re: "+strings.Join(r.Patterns, "\nre: "), true, true, 3000),
-			ti("response", "Reply ({help}, {getlune}, {user})", r.Response, true, true, 400))
-	case "toggle", "remove":
-		r := find(c.Str("rule"))
-		if r == nil {
-			return c.Fail("No rule with that ID.")
-		}
-		id := r.ID
-		_, err := b.editConfig(c, c.Sub+" help rule "+id, func(g *GuildConfig) error {
-			out := g.Help.Rules[:0]
-			for _, x := range g.Help.Rules {
-				if x.ID == id {
-					if c.Sub == "remove" {
-						continue
-					}
-					x.Enabled = !x.Enabled
-				}
-				out = append(out, x)
+		var offCats []string
+		disabledPhrases := 0
+		for _, d := range h.Disabled {
+			if strings.HasPrefix(d, "cat:") {
+				offCats = append(offCats, catLabel(strings.TrimPrefix(d, "cat:")))
+			} else {
+				disabledPhrases++
 			}
-			g.Help.Rules = out
-			return nil
-		})
-		if err != nil {
-			return err
 		}
-		if c.Sub == "remove" {
-			return c.Ok("Removed rule `" + id + "`.")
+		e := Embed(colLune, "Help detection", fmt.Sprintf("Detection is %s. Help channel: %s.\nSensitivity: **%s**. Cooldown: %d min per person, %ds per channel. Staff: %s.",
+			state, chanOr(g.HelpChannel), h.Sensitivity, h.CooldownMin, h.ChannelQuietS, map[bool]string{true: "answered", false: "not answered"}[h.AnswerStaff]))
+		if g.HelpChannel == "" {
+			e.Description += "\n\n**Pick a help channel in `/setup` to turn it on.**"
 		}
-		return c.Ok("Turned rule `" + id + "` " + map[bool]string{true: "off", false: "on"}[r.Enabled] + ".")
+		var custom []string
+		for _, p := range h.Custom {
+			flag := ""
+			if !p.Enabled {
+				flag = " (off)"
+			}
+			if p.Regex {
+				flag += " (regex)"
+			}
+			custom = append(custom, fmt.Sprintf("`%s` → %s%s", trunc(p.Text, 60), catLabel(p.Category), flag))
+		}
+		e.Fields = []*discordgo.MessageEmbedField{
+			{Name: "Phrases", Value: fmt.Sprintf("%d built-in (%d turned off), %d of yours", BuiltinPhraseCount(), disabledPhrases, len(h.Custom)), Inline: true},
+			{Name: "Categories off", Value: orStr(strings.Join(offCats, ", "), "none"), Inline: true},
+			{Name: "Ignored", Value: listIDs(h.Ignore), Inline: true},
+		}
+		if len(custom) > 0 {
+			e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "Your phrases", Value: trunc(strings.Join(custom, "\n"), 1024)})
+		}
+		var changed []string
+		for _, cat := range helpCategories {
+			if strings.TrimSpace(h.Responses[cat]) != "" {
+				changed = append(changed, catLabel(cat))
+			}
+		}
+		if len(changed) > 0 {
+			e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "Custom answers", Value: strings.Join(changed, ", ")})
+		}
+		return c.Reply(e, true)
+	case "test":
+		sig := helpSignals{UserContext: c.Bool("context", false), ChannelContext: c.Bool("context", false)}
+		d, why := DetectHelp(h, c.Str("message"), sig)
+		e := Embed(colLune, "Detection test", "")
+		e.Fields = []*discordgo.MessageEmbedField{{Name: "Read as", Value: "`" + trunc(orStr(normalize(c.Str("message")), " "), 900) + "`"}}
+		if d == nil {
+			e.Description = "Not detected: " + why + "."
+		} else {
+			e.Description = "Detected: " + describeDetection(d)
+			e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "It would answer", Value: fillTemplate(helpResponse(h, d.Category), c.B.helpVars(g, c.User.ID))})
+			if g.HelpChannel == "" {
+				e.Fields = append(e.Fields, &discordgo.MessageEmbedField{Name: "Note", Value: "No help channel is set, so it won't answer yet. Pick one in `/setup`."})
+			}
+		}
+		return c.Reply(e, true)
 	case "settings":
-		_, err := b.editConfig(c, "Changed support detection settings", func(g *GuildConfig) error {
+		_, err := b.editConfig(c, "Changed help detection settings", func(g *GuildConfig) error {
 			if c.Has("enabled") {
 				g.Help.Enabled = c.Bool("enabled", true)
 			}
@@ -610,12 +500,191 @@ func (b *Bot) cmdHelpDetect(c *Ctx) error {
 			return err
 		}
 		return c.Ok("Saved.")
+	case "sensitivity":
+		lvl := c.Str("level")
+		if lvl != sensLow && lvl != sensNormal && lvl != sensHigh {
+			return c.Fail("Pick low, normal or high.")
+		}
+		if _, err := b.editConfig(c, "Set help detection sensitivity to "+lvl, func(g *GuildConfig) error { g.Help.Sensitivity = lvl; return nil }); err != nil {
+			return err
+		}
+		return c.Ok(map[string]string{
+			sensLow:    "Sensitivity is **low**: vague messages are only answered when they name Lune or the macro.",
+			sensNormal: "Sensitivity is **normal**: vague messages are answered when they name Lune, or the person mentioned it in the last few minutes.",
+			sensHigh:   "Sensitivity is **high**: vague messages are also answered when the channel was just talking about Lune, and matching is looser.",
+		}[lvl])
+	case "add":
+		text, cat := strings.TrimSpace(c.Str("phrase")), c.Str("category")
+		if !validCategory(cat) {
+			return c.Fail("Pick a category.")
+		}
+		hp := HelpPhrase{Text: text, Category: cat, Enabled: true}
+		if strings.HasPrefix(strings.ToLower(text), "re:") {
+			hp.Regex, hp.Text = true, strings.TrimSpace(text[3:])
+			if err := checkPattern(hp.Text); err != nil {
+				return c.Fail(capFirst(err.Error()) + ".")
+			}
+		} else if len(tokenize(text)) == 0 {
+			return c.Fail("That phrase has no words left after cleaning it up. Try something more specific.")
+		} else {
+			hp.Text = strings.Join(strings.Fields(strings.ToLower(text)), " ")
+		}
+		_, err := b.editConfig(c, "Added help phrase "+hp.Text, func(g *GuildConfig) error {
+			for _, p := range g.Help.Custom {
+				if p.Text == hp.Text && p.Regex == hp.Regex {
+					return fmt.Errorf("you already have that phrase")
+				}
+				if p.ID >= hp.ID {
+					hp.ID = p.ID + 1
+				}
+			}
+			if hp.ID == 0 {
+				hp.ID = 1
+			}
+			g.Help.Custom = append(g.Help.Custom, hp)
+			return nil
+		})
+		if err != nil {
+			return c.Fail(capFirst(err.Error()) + ".")
+		}
+		note := ""
+		if !hp.Regex {
+			if p := newPhrase(hp.Text, cat); !p.specific {
+				note = "\nIt doesn't name Lune or the macro, so it only counts when the message mentions Lune (or there's recent context, depending on sensitivity)."
+			}
+		}
+		return c.Ok(fmt.Sprintf("Added `%s` → %s.%s Try it with `/helpdetect test`.", hp.Text, catLabel(cat), note))
+	case "remove", "restore", "edit":
+		key := strings.TrimSpace(c.Str("phrase"))
+		if strings.HasPrefix(key, "c:") { // one of the server's own (from autocomplete)
+			id := 0
+			_, _ = fmt.Sscanf(key, "c:%d", &id)
+			return b.editCustomPhrase(c, id)
+		}
+		for _, p := range h.Custom {
+			if strings.EqualFold(p.Text, key) {
+				return b.editCustomPhrase(c, p.ID)
+			}
+		}
+		bp := findBuiltin(key)
+		if bp == nil {
+			return c.Fail("No phrase like that. Start typing and pick one from the list.")
+		}
+		switch c.Sub {
+		case "remove":
+			if _, err := b.editConfig(c, "Turned off help phrase "+bp.text, func(g *GuildConfig) error {
+				if !contains(g.Help.Disabled, bp.text) {
+					g.Help.Disabled = append(g.Help.Disabled, bp.text)
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+			return c.Ok("Turned off the built-in phrase `" + bp.text + "`. `/helpdetect restore` brings it back.")
+		case "restore":
+			if _, err := b.editConfig(c, "Turned on help phrase "+bp.text, func(g *GuildConfig) error { g.Help.Disabled = remove(g.Help.Disabled, bp.text); return nil }); err != nil {
+				return err
+			}
+			return c.Ok("`" + bp.text + "` is on again.")
+		default: // edit a built-in: turn it off and add the new wording as the server's own
+			cat := bp.cat
+			if c.Str("category") != "" {
+				cat = c.Str("category")
+			}
+			nt := strings.Join(strings.Fields(strings.ToLower(c.Str("new_phrase"))), " ")
+			if len(tokenize(nt)) == 0 {
+				return c.Fail("The new wording has no words left after cleaning it up.")
+			}
+			_, err := b.editConfig(c, "Replaced help phrase "+bp.text, func(g *GuildConfig) error {
+				if !contains(g.Help.Disabled, bp.text) {
+					g.Help.Disabled = append(g.Help.Disabled, bp.text)
+				}
+				id := 1
+				for _, p := range g.Help.Custom {
+					if p.ID >= id {
+						id = p.ID + 1
+					}
+				}
+				g.Help.Custom = append(g.Help.Custom, HelpPhrase{ID: id, Text: nt, Category: cat, Enabled: true})
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			return c.Ok(fmt.Sprintf("Replaced `%s` with `%s` → %s.", bp.text, nt, catLabel(cat)))
+		}
+	case "phrases":
+		cat := c.Str("category")
+		if !validCategory(cat) {
+			return c.Fail("Pick a category.")
+		}
+		list := phraseList(cat)
+		var lines []string
+		for _, t := range list {
+			if contains(h.Disabled, t) {
+				lines = append(lines, "~~"+t+"~~")
+			} else {
+				lines = append(lines, t)
+			}
+		}
+		for _, p := range h.Custom {
+			if p.Category == cat {
+				lines = append(lines, "**"+p.Text+"** (yours)")
+			}
+		}
+		const per = 40
+		pages := (len(lines) + per - 1) / per
+		page := min(max(c.Int("page", 1), 1), max(pages, 1))
+		from := (page - 1) * per
+		to := min(from+per, len(lines))
+		e := Embed(colLune, catLabel(cat)+" phrases", trunc(strings.Join(lines[from:to], "\n"), 4000))
+		e.Footer = &discordgo.MessageEmbedFooter{Text: fmt.Sprintf("Page %d of %d · %d phrases · crossed out = turned off", page, pages, len(lines))}
+		if contains(h.Disabled, "cat:"+cat) {
+			e.Description = "**This whole category is turned off.**\n\n" + e.Description
+		}
+		return c.Reply(e, true)
+	case "category":
+		cat := c.Str("category")
+		if !validCategory(cat) {
+			return c.Fail("Pick a category.")
+		}
+		on := c.Bool("enabled", true)
+		if _, err := b.editConfig(c, fmt.Sprintf("Turned help category %s %s", cat, onOff(on)), func(g *GuildConfig) error {
+			g.Help.Disabled = remove(g.Help.Disabled, "cat:"+cat)
+			if !on {
+				g.Help.Disabled = append(g.Help.Disabled, "cat:"+cat)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		return c.Ok(fmt.Sprintf("%s is now %s.", catLabel(cat), onOff(on)))
+	case "response":
+		cat, text := c.Str("category"), strings.TrimSpace(c.Str("text"))
+		if !validCategory(cat) {
+			return c.Fail("Pick a category.")
+		}
+		if text != "" && !strings.Contains(text, "{help}") {
+			return c.Fail("Include `{help}` so the answer points to the help channel.")
+		}
+		if _, err := b.editConfig(c, "Changed the help answer for "+cat, func(g *GuildConfig) error {
+			if text == "" {
+				delete(g.Help.Responses, cat)
+			} else {
+				g.Help.Responses[cat] = trunc(text, 1500)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		g = c.Cfg()
+		return c.Ok("The answer for " + catLabel(cat) + " is now:\n> " + fillTemplate(helpResponse(g.Help, cat), c.B.helpVars(g, c.User.ID)))
 	case "ignore":
 		ch, role := c.ChannelOpt("channel"), c.RoleOpt("role")
 		if ch == "" && role == "" {
 			return c.Fail("Pick a channel or a role.")
 		}
-		_, err := b.editConfig(c, "Changed support detection ignore list", func(g *GuildConfig) error {
+		_, err := b.editConfig(c, "Changed the help detection ignore list", func(g *GuildConfig) error {
 			if ch != "" {
 				g.Help.Ignore.Channels = toggle(g.Help.Ignore.Channels, ch)
 			}
@@ -627,77 +696,84 @@ func (b *Bot) cmdHelpDetect(c *Ctx) error {
 		if err != nil {
 			return err
 		}
-		return c.Ok("Updated. Ignored now: " + listIDs(b.cfg.get(c.Guild).Help.Ignore))
+		return c.Ok("Updated. Ignored now: " + listIDs(c.Cfg().Help.Ignore))
+	case "stats":
+		days := c.Int("days", 30)
+		sum := c.B.statSum(c.Guild, days)
+		var lines []string
+		for _, cat := range helpCategories {
+			if n := sum["help_"+cat]; n > 0 {
+				lines = append(lines, fmt.Sprintf("%s: **%d**", catLabel(cat), n))
+			}
+		}
+		e := Embed(colLune, fmt.Sprintf("Help detection · last %d days", days), fmt.Sprintf("Answered **%d** times.", sum["help"]))
+		if len(lines) > 0 {
+			e.Description += "\n\n" + strings.Join(lines, "\n")
+		}
+		e.Description += "\n" + sparkline(c.B.statDays(c.Guild, "help", min(days, 30)))
+		return c.Reply(e, true)
 	case "reset":
-		return c.confirm("Replace all support detection rules with the defaults?", "hdreset")
+		return c.confirm("Remove your own phrases, custom answers, turned-off phrases and categories, and set sensitivity back to normal? Cooldowns and the help channel stay.", "hdreset")
 	}
 	return nil
 }
 
-// patternsFromForm reads the form's pattern box: "re: <regex>" lines are kept as regex, other lines
-// are trigger phrases. Every regex is checked before saving.
-func patternsFromForm(s string) ([]string, error) {
-	var out, phrases []string
-	for _, line := range strings.Split(s, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
+// editCustomPhrase removes, restores (turns on) or edits one of the server's own phrases.
+func (b *Bot) editCustomPhrase(c *Ctx, id int) error {
+	var found *HelpPhrase
+	for _, p := range c.Cfg().Help.Custom {
+		if p.ID == id {
+			p := p
+			found = &p
 		}
-		if strings.HasPrefix(line, "re:") {
-			p := strings.TrimSpace(strings.TrimPrefix(line, "re:"))
-			if err := checkPattern(p); err != nil {
-				return nil, err
+	}
+	if found == nil {
+		return c.Fail("That phrase doesn't exist anymore.")
+	}
+	var msg string
+	_, err := b.editConfig(c, "Changed help phrase "+found.Text, func(g *GuildConfig) error {
+		for i := range g.Help.Custom {
+			p := &g.Help.Custom[i]
+			if p.ID != id {
+				continue
 			}
-			out = append(out, p)
-		} else {
-			phrases = append(phrases, line)
+			switch c.Sub {
+			case "remove":
+				g.Help.Custom = append(g.Help.Custom[:i], g.Help.Custom[i+1:]...)
+				msg = "Deleted your phrase `" + found.Text + "`."
+			case "restore":
+				p.Enabled = true
+				msg = "`" + p.Text + "` is on."
+			case "edit":
+				nt := strings.TrimSpace(c.Str("new_phrase"))
+				if p.Regex {
+					nt = strings.TrimSpace(strings.TrimPrefix(nt, "re:"))
+					if err := checkPattern(nt); err != nil {
+						return err
+					}
+				} else {
+					nt = strings.Join(strings.Fields(strings.ToLower(nt)), " ")
+					if len(tokenize(nt)) == 0 {
+						return fmt.Errorf("the new wording has no words left after cleaning it up")
+					}
+				}
+				p.Text = nt
+				if cat := c.Str("category"); validCategory(cat) {
+					p.Category = cat
+				}
+				msg = fmt.Sprintf("Changed it to `%s` → %s.", p.Text, catLabel(p.Category))
+			}
+			return nil
 		}
+		return fmt.Errorf("that phrase doesn't exist anymore")
+	})
+	if err != nil {
+		return c.Fail(capFirst(err.Error()) + ".")
 	}
-	if len(phrases) > 0 {
-		out = append(out, phrasesToPattern(strings.Join(phrases, ";")))
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("add at least one phrase or pattern")
-	}
-	return out, nil
+	return c.Ok(msg)
 }
 
 func (b *Bot) helpForms() {
-	b.modals["hd"] = func(c *Ctx, args []string, f map[string]string) error {
-		if !b.isAdminCtx(c) {
-			return c.Fail("You don't have permission to do that.")
-		}
-		pats, err := patternsFromForm(f["phrases"])
-		if err != nil {
-			return c.Fail(capFirst(err.Error()) + ".")
-		}
-		name, resp := f["name"], f["response"]
-		editing := len(args) == 2 && args[0] == "edit"
-		_, err = b.editConfig(c, "Saved help rule "+name, func(g *GuildConfig) error {
-			if editing {
-				for i := range g.Help.Rules {
-					if g.Help.Rules[i].ID == args[1] {
-						g.Help.Rules[i].Name, g.Help.Rules[i].Patterns, g.Help.Rules[i].Response = name, pats, resp
-						return nil
-					}
-				}
-				return fmt.Errorf("that rule doesn't exist anymore")
-			}
-			id := slug(name)
-			for _, r := range g.Help.Rules {
-				if r.ID == id {
-					id = fmt.Sprintf("%s-%d", id, len(g.Help.Rules)+1)
-				}
-			}
-			// new rules go before the generic ones so specific answers win
-			g.Help.Rules = append([]HelpRule{{ID: id, Name: name, Patterns: pats, Response: resp, Enabled: true}}, g.Help.Rules...)
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-		return c.Ok("Saved **" + name + "**. Try it with `/helpdetect test`.")
-	}
 	b.modals["faq"] = func(c *Ctx, args []string, f map[string]string) error {
 		if !b.isAdminCtx(c) {
 			return c.Fail("You don't have permission to do that.")

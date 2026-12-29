@@ -121,63 +121,6 @@ func TestSpecCommandsExist(t *testing.T) {
 	}
 }
 
-func TestHelpDetection(t *testing.T) {
-	rules := DefaultHelpRules()
-	want := map[string]string{
-		"is lune broken?":                      "broken",
-		"is lune brokeeen??":                   "broken",
-		"lune not working rn":                  "broken",
-		"my macro keeps crashing":              "crash",
-		"my macro keeps crashng":               "crash",
-		"lune keeps closing itself":            "crash",
-		"lune won't open":                      "launch",
-		"lune wont open":                       "launch",
-		"i cant open lune":                     "launch",
-		"how do i install lune":                "install",
-		"how do u instal lune":                 "install",
-		"where do i download the macro":        "install",
-		"got an error when starting the macro": "error",
-		"the macro isnt gathering":             "behaviour",
-		"my macro wont walk to the field":      "behaviour",
-		"can someone help me with lune":        "general",
-		"lune.exe doesnt launch":               "launch",
-	}
-	for msg, id := range want {
-		r := MatchHelp(rules, msg)
-		if r == nil || r.ID != id {
-			got := "nothing"
-			if r != nil {
-				got = r.ID
-			}
-			t.Errorf("%q: got %s, want %s (normalized %q)", msg, got, id, normalize(msg))
-		}
-	}
-	// ordinary chat must not trigger
-	for _, msg := range []string{"lune is great", "i love lune", "lune", "just updated lune, works now", "lune was broken but i fixed it",
-		"nvm lune is not broken", "anyone playing bee swarm?", "my game crashed lol", "how do i get more honey", "is roblox down",
-		"the new update looks cool", "what fields should i macro", "lol", "check out my hive"} {
-		if r := MatchHelp(rules, msg); r != nil {
-			t.Errorf("%q triggered %s", msg, r.ID)
-		}
-	}
-}
-
-func TestHelpRuleFromPhrases(t *testing.T) {
-	pats, err := patternsFromForm("cant find the hive\nre: \\bhive\\b.{0,10}\\bmissing\\b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rules := []HelpRule{{ID: "x", Enabled: true, Patterns: pats}}
-	for _, m := range []string{"lune cant find the hive", "LUNE CAN'T FIND THE HIVE!!", "my hive is missing"} {
-		if MatchHelp(rules, m) == nil {
-			t.Errorf("%q should match", m)
-		}
-	}
-	if _, err := patternsFromForm("re: (unclosed"); err == nil {
-		t.Error("a broken regex should be refused")
-	}
-}
-
 func TestRegexSafety(t *testing.T) {
 	for _, p := range []string{"(a+)+$", "(x+x+)+y", `(\w+\s?)+!x$`} { // catastrophic in backtracking engines
 		if err := checkPattern(p); err != nil {

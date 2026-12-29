@@ -33,6 +33,8 @@ type Bot struct {
 	regd  map[string]string // guild -> hash of the commands last registered
 
 	hooks []any // every event handler, so tests can feed events through them
+
+	hmem *helpMemory // help detection's conversation memory
 }
 
 // on registers an event handler with the session (and remembers it for tests).
@@ -44,7 +46,7 @@ func (b *Bot) on(h any) {
 func NewBot(s *discordgo.Session, st *Store, dir string) *Bot {
 	b := &Bot{S: s, st: st, cfg: &configs{m: map[string]*GuildConfig{}, st: st}, reg: &Registry{}, start: time.Now(), dir: dir,
 		comps: map[string]func(*Ctx, []string) error{}, modals: map[string]func(*Ctx, []string, map[string]string) error{},
-		msgs: newMsgCache(5000), am: newAMState(), regd: map[string]string{}}
+		msgs: newMsgCache(5000), am: newAMState(), regd: map[string]string{}, hmem: newHelpMemory()}
 	b.addCommands()
 	return b
 }
@@ -468,10 +470,26 @@ func (b *Bot) autocomplete(c *Ctx, i *discordgo.InteractionCreate) {
 				add("v"+r.Version+" · "+r.Summary, r.Version)
 			}
 		}
-	case "rule":
-		for _, r := range g.Help.Rules {
-			add(r.Name, r.ID)
+	case "phrase":
+		q := strings.ToLower(focused.StringValue())
+		for _, p := range g.Help.Custom {
+			if q == "" || strings.Contains(strings.ToLower(p.Text), q) {
+				add("yours · "+p.Text, fmt.Sprintf("c:%d", p.ID))
+			}
 		}
+		for _, p := range builtinPhrases {
+			if len(ch) >= 25 {
+				break
+			}
+			if q != "" && strings.Contains(p.text, q) {
+				state := catLabel(p.cat)
+				if contains(g.Help.Disabled, p.text) {
+					state += " · off"
+				}
+				add(p.text+" · "+state, p.text)
+			}
+		}
+	case "rule":
 		for _, r := range g.Regex {
 			add(fmt.Sprintf("#%d %s", r.ID, r.Name), fmt.Sprint(r.ID))
 		}

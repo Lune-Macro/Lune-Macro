@@ -57,6 +57,8 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: code, Body: io.NopCloser(bytes.NewReader(b)), Header: http.Header{"Content-Type": []string{"application/json"}}, Request: r}, nil
 	}
 	switch {
+	case r.Method == "GET" && strings.HasPrefix(path, "/channels/404"):
+		return resp(404, map[string]any{"message": "Unknown Channel", "code": 10003})
 	case strings.HasSuffix(path, "/callback"):
 		return resp(204, nil)
 	case r.Method == "POST" && strings.HasPrefix(path, "/users/@me/channels"):
@@ -127,6 +129,7 @@ const (
 	chanHelp    = "100000000000000009"
 	chanStaff   = "100000000000000010"
 	chanModLog  = "100000000000000011"
+	userCarol   = "100000000000000012" // another normal member
 )
 
 func e2eBot(t *testing.T) (*Bot, *fakeDiscord) {
@@ -155,6 +158,7 @@ func e2eBot(t *testing.T) (*Bot, *fakeDiscord) {
 			{GuildID: guildID, User: &discordgo.User{ID: botID, Username: "Lune", Bot: true}, Roles: []string{roleBot}},
 			{GuildID: guildID, User: &discordgo.User{ID: userAlice, Username: "alice"}, JoinedAt: time.Now().Add(-48 * time.Hour)},
 			{GuildID: guildID, User: &discordgo.User{ID: userBob, Username: "bob"}, Roles: []string{roleMod}},
+			{GuildID: guildID, User: &discordgo.User{ID: userCarol, Username: "carol"}, JoinedAt: time.Now().Add(-72 * time.Hour)},
 		}}
 	if err := s.State.GuildAdd(g); err != nil {
 		t.Fatal(err)
@@ -377,7 +381,7 @@ func TestE2EHelpDetection(t *testing.T) {
 	}
 	_, _ = b.cfg.edit(guildID, func(g *GuildConfig) error { g.Help.AnswerStaff = true; return nil })
 	b.am = newAMState()
-	b.hcd.m = nil // the channel cooldown would (rightly) hold back a second identical answer
+	b.hcd.m = nil                      // the channel cooldown would (rightly) hold back a second identical answer
 	say(b, userBob, "is lune broken?") // unless that's turned on
 	if len(f.find("POST", "/channels/"+chanGeneral+"/messages")) != 1 {
 		t.Fatalf("answer_staff didn't answer staff:\n%s", f.dump())
@@ -387,6 +391,76 @@ func TestE2EHelpDetection(t *testing.T) {
 	say(b, ownerID, "i love lune") // not a question
 	if len(f.find("POST", "/channels/")) != 0 {
 		t.Fatal("answered normal chat")
+	}
+}
+
+func TestE2EHelpDetectionContext(t *testing.T) {
+	b, f := e2eBot(t)
+	reset := func() { f.reset(); b.hcd.m = nil; b.am = newAMState() }
+	replies := func() []call { return f.find("POST", "/channels/"+chanGeneral+"/messages") }
+
+	// a vague follow-up counts after the same person mentioned Lune
+	say(b, userCarol, "trying lune for the first time today")
+	if len(replies()) != 0 {
+		t.Fatalf("answered a normal message:\n%s", f.dump())
+	}
+	say(b, userCarol, "it wont open")
+	if r := replies(); len(r) != 1 || !strings.Contains(r[0].Raw, "setting up Lune") || !strings.Contains(r[0].Raw, chanHelp) {
+		t.Fatalf("follow-up not answered with the install answer:\n%s", f.dump())
+	}
+	// ...but not from someone who never mentioned it
+	reset()
+	say(b, userAlice, "it wont open")
+	if len(replies()) != 0 {
+		t.Fatal("answered a vague message with no context")
+	}
+	// staff already helping that person: don't interrupt
+	reset()
+	say(b, userBob, "<@"+userCarol+"> try running it as admin")
+	say(b, userCarol, "lune keeps crashing")
+	if len(replies()) != 0 {
+		t.Fatalf("interrupted staff helping someone:\n%s", f.dump())
+	}
+	// the same message twice is only judged once
+	reset()
+	say(b, userAlice, "lune keeps crashing after updating")
+	b.hcd.m = nil
+	say(b, userAlice, "lune keeps crashing after updating")
+	if len(replies()) != 1 {
+		t.Fatalf("answered a repeat (%d replies)", len(replies()))
+	}
+	// a custom response is used
+	reset()
+	_, _ = b.cfg.edit(guildID, func(g *GuildConfig) error {
+		g.Help.Responses[catMacro] = "Macro trouble? See {help}, {user}."
+		return nil
+	})
+	say(b, userAlice, "my macro is stuck")
+	if r := replies(); len(r) != 1 || !strings.Contains(r[0].Raw, "Macro trouble?") || !strings.Contains(r[0].Raw, userAlice) {
+		t.Fatalf("custom response:\n%s", f.dump())
+	}
+	// no help channel: nothing
+	reset()
+	_, _ = b.cfg.edit(guildID, func(g *GuildConfig) error { g.HelpChannel = ""; return nil })
+	say(b, userCarol, "lune wont launch")
+	if len(replies()) != 0 {
+		t.Fatal("answered with no help channel set")
+	}
+	// a help channel that was deleted: nothing either
+	_, _ = b.cfg.edit(guildID, func(g *GuildConfig) error { g.HelpChannel = "404000000000000001"; return nil })
+	say(b, userCarol, "lune wont install")
+	if len(replies()) != 0 {
+		t.Fatal("answered with a missing help channel")
+	}
+	// detection turned off
+	_, _ = b.cfg.edit(guildID, func(g *GuildConfig) error { g.HelpChannel, g.Help.Enabled = chanHelp, false; return nil })
+	say(b, userCarol, "is lune down")
+	if len(replies()) != 0 {
+		t.Fatal("answered with detection off")
+	}
+	// it never makes posts, threads or channels for anyone
+	if len(f.find("POST", "/threads")) != 0 || len(f.find("POST", "/guilds/"+guildID+"/channels")) != 0 {
+		t.Fatalf("created a post or channel:\n%s", f.dump())
 	}
 }
 
