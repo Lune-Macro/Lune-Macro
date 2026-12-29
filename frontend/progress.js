@@ -119,12 +119,14 @@
   function renderRail() {
     const p = prof(), cur = currentStage(), sel = p.sel || cur.id;
     $("pg-steps").innerHTML = stages().map((st) => {
-      const c = stageCount(st);
-      return `<li><button class="pg-step ${st.id === sel ? "sel" : ""} ${st.id === cur.id ? "cur" : ""} ${c.complete ? "done" : ""}" data-step="${st.id}">
-        <span class="pg-n">${c.complete ? "✓" : st.num}</span><span class="pg-st"><b>${esc(st.title)}</b><span>${c.done}/${c.total}${st.id === cur.id ? " · current" : ""}</span></span>${bar(c.done, c.total)}</button></li>`;
-    }).join("") + `<li><button class="pg-step mine ${sel === "mine" ? "sel" : ""}" data-step="mine"><span class="pg-n">+</span><span class="pg-st"><b>Your goals</b><span>${p.custom.filter((x) => x.done).length}/${p.custom.length}</span></span></button></li>`;
+      const c = stageCount(st), isCur = st.id === cur.id;
+      const state = c.complete ? "Done" : isCur ? "You're here" : c.done ? "Started" : "";
+      return `<li><button class="pg-step ${st.id === sel ? "sel" : ""} ${isCur ? "cur" : ""} ${c.complete ? "done" : ""}" data-step="${st.id}" title="Stage ${st.num}: ${esc(st.name)}. ${c.done} of ${c.total} steps done${isCur ? ". This is the first stage you haven't finished" : ""}">
+        <span class="pg-n">${c.complete ? "✓" : st.num}</span><span class="pg-st"><b>${esc(st.name)}</b><span class="pg-stx">${state ? `<em class="pg-state ${c.complete ? "ok" : isCur ? "cur" : ""}">${state}</em>` : ""}<span>${c.done} of ${c.total}</span></span></span>${bar(c.done, c.total)}</button></li>`;
+    }).join("") + `<li><button class="pg-step mine ${sel === "mine" ? "sel" : ""}" data-step="mine" title="Things you're saving for that the guide doesn't cover"><span class="pg-n">+</span><span class="pg-st"><b>Your goals</b><span class="pg-stx"><span>${p.custom.length ? `${p.custom.filter((x) => x.done).length} of ${p.custom.length}` : "none yet"}</span></span></span></button></li>`;
+    requestAnimationFrame(() => { const el = $("pg-steps").querySelector(".pg-step.sel"); if (el && $("pg-steps").scrollWidth > $("pg-steps").clientWidth) el.scrollIntoView({ block: "nearest", inline: "nearest" }); stripArrows(); });
     const next = openItems().filter((x) => !x.mine).slice(0, 5);
-    $("pg-next").innerHTML = `<div class="pg-side-h">Up next</div>` + (next.length ? next.map((it) => `<button class="pg-up" data-step="${it.stage.id}" title="Stage ${it.stage.num}: ${esc(it.stage.title)}">${icon(it.icon, "sm")}<span><b>${esc(it.name)}</b><span>${it.honey ? short(it.honey) : ""}${leftReqs(it) ? ` · ${leftReqs(it)} left` : " · ready"}</span></span></button>`).join("") : `<p class="pg-dim">Everything in the guide is done.</p>`);
+    $("pg-next").innerHTML = `<div class="pg-side-h">Up next</div>` + (next.length ? next.map((it) => `<button class="pg-up" data-step="${it.stage.id}" title="Stage ${it.stage.num}: ${esc(it.stage.name)}">${icon(it.icon, "sm")}<span><b>${esc(it.name)}</b><span>${it.honey ? short(it.honey) + " · " : ""}${leftReqs(it) ? `${leftReqs(it)} thing${leftReqs(it) > 1 ? "s" : ""} missing` : "you can afford it"}</span></span></button>`).join("") : `<p class="pg-dim">Everything in the guide is done.</p>`);
     $("pg-save").innerHTML = `<div class="pg-side-h">Save these <span class="pg-dim">from the video</span></div>` + G().saveList.map((x) => {
       const h = have(x.id), pct = Math.min(100, Math.round(h / x.n * 100));
       return `<div class="pg-sv" title="${esc(iname(x.id))}: ${esc(x.for)}. You have ${fmt(h)} of ${fmt(x.n)}">${icon(iicon(x.id), "xs")}<span>${esc(iname(x.id))}</span><b>${short(h)}/${short(x.n)}</b><span class="pg-bar sm"><i style="width:${pct}%"></i></span></div>`;
@@ -138,7 +140,7 @@
     return `<div class="pg-eq ${o ? "own" : ""} ${sk ? "skip" : ""}" data-item="${esc(it.id)}">
       <label class="pg-ck" title="${o ? "You have it" : "Mark as owned"}"><input type="checkbox" data-a="own" ${o ? "checked" : ""}></label>
       ${icon(it.icon, "md")}
-      <div class="pg-eq-name"><b>${esc(it.name)}</b><span>${it.tier ? `<span class="pg-tier">${esc(it.tier)}</span>` : it.order ? `<span class="pg-tier">#${it.order}</span>` : ""}${sk ? `<span class="pg-tier">Skipped</span>` : ""}${it.why ? `<span class="pg-why">${esc(it.why)}</span>` : ""}</span>${note ? `<span class="pg-note">${esc(note)}</span>` : ""}</div>
+      <div class="pg-eq-name"><b>${esc(it.name)}</b><span>${it.tier ? `<span class="pg-tier">${/bees/.test(it.tier) ? "At " + esc(it.tier) : esc(it.tier)}</span>` : it.order ? `<span class="pg-tier">Buy ${["", "1st", "2nd", "3rd", "4th", "5th", "6th"][it.order] || "#" + it.order}</span>` : ""}${sk ? `<span class="pg-tier">Skipped</span>` : ""}${it.why ? `<span class="pg-why">${esc(it.why)}</span>` : ""}</span>${note ? `<span class="pg-note">${esc(note)}</span>` : ""}</div>
       <div class="pg-eq-cost">${honeyChip(it.honey)}</div>
       <div class="pg-eq-mats">${mats}${it.matsText ? `<span class="pg-mtext">${esc(it.matsText)}</span>` : ""}${!mats && !it.matsText ? `<span class="pg-dim">No materials</span>` : ""}</div>
       <button class="ib pg-more" data-a="more" title="More">⋯</button>
@@ -150,7 +152,7 @@
       <div class="pg-opt-top">${icon(it.icon, "lg")}<div class="pg-opt-name"><b>${esc(it.name)}</b><span>${honeyChip(it.honey)}${best ? `<span class="pg-tag close">Closer</span>` : ""}${prof().path === it.id ? `<span class="pg-tag">Your pick</span>` : ""}</span></div>
         <label class="pg-ck" title="Mark as owned"><input type="checkbox" data-a="own" ${o ? "checked" : ""}></label></div>
       <div class="pg-eq-mats">${Object.entries(it.mats).map(([m, q]) => matChip(m, q)).join("")}</div>
-      <div class="pg-opt-foot">${bar(pct, 100)}<span class="pg-dim">${pct}% · ${leftReqs(it)} left</span><button class="ib pg-more" data-a="more" title="More">⋯</button></div>
+      <div class="pg-opt-foot">${bar(pct, 100)}<span class="pg-dim">${pct}% covered${leftReqs(it) ? ` · ${leftReqs(it)} missing` : ""}</span><button class="ib pg-more" data-a="more" title="More">⋯</button></div>
     </div>`;
   }
   function stageMaterials(st) {
@@ -167,17 +169,17 @@
     const p = prof(), sel = p.sel || currentStage().id;
     if (sel === "mine") return renderMine();
     const st = stageOf(sel) || currentStage(), c = stageCount(st), cur = currentStage().id === st.id;
-    let h = `<header class="pg-head"><div class="pg-head-l"><div class="pg-kick">Stage ${st.num}${cur ? ` <span class="pg-tag cur">Current</span>` : ""}${c.complete ? ` <span class="pg-tag ok">Done</span>` : ""}</div><h2>${esc(st.title)}</h2><p>${esc(st.short)}</p></div>
-      <div class="pg-head-r"><span class="pg-big">${c.done}<span>/${c.total}</span></span>${bar(c.done, c.total)}${st.time ? `<span class="pg-dim">Video from ${esc(st.time)}</span>` : ""}</div></header>`;
+    let h = `<header class="pg-head"><div class="pg-head-l"><div class="pg-kick">Stage ${st.num} of the guide${cur ? ` <span class="pg-tag cur">You're here</span>` : ""}${c.complete ? ` <span class="pg-tag ok">Done</span>` : ""}</div><h2>${esc(st.name)}</h2><p>${esc(st.short)}</p>${st.time ? `<p class="pg-slide">Video slide “${esc(st.title)}”, from ${esc(st.time)}</p>` : ""}</div>
+      <div class="pg-head-r"><span class="pg-big">${c.done}<span> of ${c.total}</span></span><span class="pg-dim">steps done</span>${bar(c.done, c.total)}</div></header>`;
     if (st.noStage7) h += `<p class="pg-info">The video has no Stage 7 slide; it goes from Stage 6 straight to Stage 8.</p>`;
     const objs = (st.objectives || []).map((o) => `<label class="pg-obj ${p.obj[o.id] ? "done" : ""}"><input type="checkbox" data-obj="${o.id}" ${p.obj[o.id] ? "checked" : ""}><span class="pg-obj-t">${esc(o.text)}${o.note ? `<span class="pg-dim"> · ${esc(o.note)}</span>` : ""}</span>${o.honey ? honeyChip(o.honey) : ""}<span class="pg-req ${o.req ? "req" : "opt"}">${o.req ? "Required" : "Optional"}</span>${src(o.src, o.time)}</label>`).join("");
-    h += section(st.id, "obj", "Checklist", objs, `<span class="pg-dim">${(st.objectives || []).filter((o) => p.obj[o.id]).length}/${(st.objectives || []).length}</span>`);
+    h += section(st.id, "obj", "Checklist", objs, `<span class="pg-dim">${(st.objectives || []).filter((o) => p.obj[o.id]).length} of ${(st.objectives || []).length} ticked</span>`);
     if (st.choice) {
       const live = st.buy.filter((x) => !owned(x) && !skipped(x));
       const best = live.length === 2 ? live.slice().sort((a, b) => closeness(b) - closeness(a))[0] : null;
-      h += section(st.id, "eq", "Pick one", `<div class="pg-choice">${st.buy.map((it) => choiceCard(st, it, best && best.id === it.id)).join("")}</div><p class="pg-dim pg-pad">"Closer" is the one your honey and inventory cover more of. ${src("slide", st.time)}</p>`);
+      h += section(st.id, "eq", "Pick one of these two", `<div class="pg-choice">${st.buy.map((it) => choiceCard(st, it, best && best.id === it.id)).join("")}</div><p class="pg-dim pg-pad">"Closer" is the one your honey and inventory cover more of. ${src("slide", st.time)}</p>`);
     } else if ((st.buy || []).length) {
-      h += section(st.id, "eq", "Equipment", `<div class="pg-eqs">${st.buy.map((it) => equipRow(st, it)).join("")}</div>`, `<span class="pg-dim">${st.buy.filter(owned).length}/${st.buy.length} owned</span>${src("slide", st.time)}`);
+      h += section(st.id, "eq", "Equipment", `<div class="pg-eqs"><div class="pg-eq pg-eqh"><span></span><span></span><span>Item</span><span>Honey</span><span>Materials <em>· orange −n is how many you still need</em></span><span></span></div>${st.buy.map((it) => equipRow(st, it)).join("")}</div>`, `<span class="pg-dim">${st.buy.filter(owned).length} of ${st.buy.length} owned · tick what you have</span>${src("slide", st.time)}`);
     }
     h += section(st.id, "mats", "Materials still needed", stageMaterials(st), `<span class="pg-dim">for this stage, against your inventory</span>`);
     if (st.saveList) h += section(st.id, "save", "Save these instead of spending", `<div class="pg-mgrid">${G().saveList.map((x) => { const hv = have(x.id), left = Math.max(0, x.n - hv); return `<div class="pg-mrow wide ${left ? "short" : "ok"}">${icon(iicon(x.id), "xs")}<span>${esc(iname(x.id))}</span><span class="pg-num">${fmt(Math.min(hv, x.n))}/${fmt(x.n)}</span><span class="pg-for">${esc(x.for)}</span><span class="pg-left">${left ? short(left) + " to go" : "✓"}</span></div>`; }).join("")}</div>`, `<span class="pg-dim">for every upgrade up to Stage 6</span>${src("slide", "7:52")}`);
@@ -372,7 +374,7 @@
     if (document.activeElement !== $("pg-honey")) $("pg-honey").value = p.honey ? fmt(p.honey) : "";
     $("pg-path").value = p.path;
     const all = stages().map(stageCount), done = all.reduce((a, c) => a + c.done, 0), total = all.reduce((a, c) => a + c.total, 0);
-    $("pg-overall").innerHTML = `${bar(done, total)}<span>${done}/${total} · ${all.filter((c) => c.complete).length} of ${all.length} stages</span>`;
+    $("pg-overall").innerHTML = `${bar(done, total)}<span>${all.filter((c) => c.complete).length} of ${all.length} stages done · ${done} of ${total} steps</span>`;
     $("pg-inv").textContent = C() && C().inventoryName() ? C().inventoryName() : "—";
   }
   function profMenu(e) {
@@ -387,6 +389,27 @@
     ]);
   }
 
+  // stage strip (narrow windows): wheel scrolls sideways, arrows show when there's more
+  function stripArrows() {
+    const el = $("pg-steps"), wrap = el && el.parentElement;
+    if (!wrap || !wrap.classList.contains("pg-strip")) return;
+    const more = el.scrollWidth > el.clientWidth + 2;
+    const l = more && el.scrollLeft > 2, r = more && el.scrollLeft < el.scrollWidth - el.clientWidth - 2;
+    wrap.classList.toggle("can-l", l); wrap.classList.toggle("can-r", r);
+    $("pg-strip-l").disabled = !l; $("pg-strip-r").disabled = !r;
+  }
+  function wireStrip() {
+    const el = $("pg-steps");
+    el.addEventListener("wheel", (e) => {
+      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault(); el.scrollBy({ left: e.deltaY, behavior: "auto" });
+    }, { passive: false });
+    el.addEventListener("scroll", stripArrows, { passive: true });
+    window.addEventListener("resize", stripArrows);
+    $("pg-strip-l").onclick = () => el.scrollBy({ left: -el.clientWidth * 0.7, behavior: "smooth" });
+    $("pg-strip-r").onclick = () => el.scrollBy({ left: el.clientWidth * 0.7, behavior: "smooth" });
+  }
+
   function rerender() { if (!S.ready) return; renderTop(); renderRail(); renderDetail(); renderMaterials(); renderGifted(); }
 
   function wire() {
@@ -399,6 +422,7 @@
     };
     $("pg-path").onchange = (e) => { prof().path = e.target.value; save(); rerender(); };
     $("pg-rail").addEventListener("click", (e) => { const b = e.target.closest("[data-step]"); if (!b) return; prof().sel = b.dataset.step; save(); renderRail(); renderDetail(); });
+    wireStrip();
     $("pg-gift-hives").onclick = giftedFromHives;
     $("pg-gift-clear").onclick = async () => { if (await UI().ask({ title: "Clear all gifted types?", ok: "Clear", danger: true })) { prof().gifted = {}; save(); rerender(); } };
     window.addEventListener("lune-page", (e) => { if (e.detail.tab === "progress") open(); });

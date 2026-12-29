@@ -27,7 +27,7 @@
     </nav>
     <span class="rail-sep"></span>
     <a class="rail-foot" href="https://discord.gg/P6Z3xewhE6" target="_blank" title="Discord"><svg viewBox="0 0 24 24"><path d="M8 17c-2 0-4-1-5-2 0-4 1-8 3-10 1-.5 2-1 3-1l1 1.5h4L15 4c1 0 2 .5 3 1 2 2 3 6 3 10-1 1-3 2-5 2l-1-2"/><circle cx="9" cy="11.5" r="1.2"/><circle cx="15" cy="11.5" r="1.2"/></svg></a>
-    <span class="ver" id="ver">v0.12.1</span>
+    <span class="ver" id="ver">v0.12.2</span>
   </aside>
 
   <div class="main">
@@ -279,10 +279,10 @@
           <label class="pg-f"><span>Stage 4 path</span><select id="pg-path"><option value="both">Keep both open</option><option value="petal-belt">Petal Belt first</option><option value="diamond-mask">Diamond Mask first</option></select></label>
           <div class="pg-f pg-ovr"><span>Overall</span><span id="pg-overall"></span></div>
         </div>
-        <p class="pg-srcnote">Stages follow the progression guide video. Tags say where each line came from: <span class="pg-src slide">Slide</span> written on screen, <span class="pg-src game">In game</span> shown in game, <span class="pg-src voice">Narration</span> said aloud. Materials you have come from your Collect inventory (<span id="pg-inv"></span>). Everything here is entered by you.</p>
+        <p class="pg-srcnote">Pick a stage on the left to see what to do in it. Tick things off as you get them; "You're here" marks the first stage you haven't finished. Tags say where each line came from: <span class="pg-src slide">Slide</span> written on screen, <span class="pg-src game">In game</span> shown in game, <span class="pg-src voice">Narration</span> said aloud. Materials you have come from your Collect inventory (<span id="pg-inv"></span>). Everything here is entered by you.</p>
         <div class="pg-layout">
           <aside class="pg-rail" id="pg-rail">
-            <ol class="pg-steps" id="pg-steps"></ol>
+            <div class="pg-strip"><button class="pg-strip-a l" id="pg-strip-l" title="Earlier stages" aria-label="Earlier stages">‹</button><ol class="pg-steps" id="pg-steps"></ol><button class="pg-strip-a r" id="pg-strip-r" title="Later stages" aria-label="Later stages">›</button></div>
             <div class="pg-side" id="pg-next"></div>
             <div class="pg-side" id="pg-save"></div>
           </aside>

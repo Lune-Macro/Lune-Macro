@@ -18,7 +18,8 @@ LAYOUT_JS='''(()=>{
   // controls overlapping each other inside the same row
   const ctl=[...page.querySelectorAll("input,select,button,.pg-honey,.pg-mat,.pg-src,.pg-req")].filter(vis);
   for(let i=0;i<ctl.length;i++)for(let j=i+1;j<ctl.length;j++){const a=ctl[i],b=ctl[j]; if(a.contains(b)||b.contains(a)) continue;
-    const r=a.getBoundingClientRect(),s=b.getBoundingClientRect();
+    const clip=(e)=>{let r=e.getBoundingClientRect();const sc=e.closest(".pg-steps");if(sc&&sc!==e){const c=sc.getBoundingClientRect();r={left:Math.max(r.left,c.left),right:Math.min(r.right,c.right),top:r.top,bottom:r.bottom}}return r};
+    const r=clip(a),s=clip(b);
     const ox=Math.min(r.right,s.right)-Math.max(r.left,s.left), oy=Math.min(r.bottom,s.bottom)-Math.max(r.top,s.top);
     if(ox>2&&oy>2) bad.push("overlap:"+(a.className||a.tagName)+"|"+(b.className||b.tagName)+":"+(a.textContent||"").slice(0,20));}
   return [...new Set(bad)].slice(0,12);
@@ -44,7 +45,7 @@ async def main():
     ck('up next + save list', 'Backpack' in await pg.inner_text('#pg-next') and 'Blue Extract' in await pg.inner_text('#pg-save'))
     # objective check persists into stage count
     await pg.click('[data-obj="s1-25"]'); await pg.wait_for_timeout(200)
-    ck('objective counts', '1/' in await pg.inner_text('.pg-step[data-step="s1"]'))
+    ck('objective counts', '1 of' in await pg.inner_text('.pg-step[data-step="s1"]'))
     # owning all of stage 1 moves "current" to stage 2
     for it in G['stages'][0]['buy']:
       await pg.click(f'[data-item="{it["id"]}"] [data-a="own"]'); await pg.wait_for_timeout(60)
@@ -147,6 +148,12 @@ async def main():
         if bad: lay.append((w,sub,bad))
         await pg.screenshot(path=f'/tmp/pg-{w}-{sub}.png')
     for x in lay[:10]: print(x)
+    # narrow strip: wheel scrolls sideways, arrows appear
+    await pg.set_viewport_size({'width':880,'height':560}); await pg.evaluate('LuneApp.showTab("progress","guide")'); await pg.click('.pg-step[data-step="s1"]'); await pg.wait_for_timeout(200)
+    ck('strip has right arrow', await pg.evaluate('document.querySelector(".pg-strip").classList.contains("can-r")'))
+    await pg.hover('#pg-steps'); await pg.mouse.wheel(0,400); await pg.wait_for_timeout(250)
+    ck('wheel scrolls strip', await pg.evaluate('document.getElementById("pg-steps").scrollLeft')>100 and await pg.evaluate('document.querySelector(".pg-strip").classList.contains("can-l")'))
+    await pg.screenshot(path='/tmp/pg-strip.png', clip={'x':72,'y':150,'width':808,'height':90})
     ck('no clipping/overlap at '+', '.join(f'{w}x{h}' for w,h in SIZES), not lay)
     ck('no errors', not errs); print(errs[:3]); print(sum(R),'/',len(R)); await b.close()
 asyncio.run(main())

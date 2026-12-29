@@ -8,6 +8,9 @@
 //              paraphrases kept only where the screen backs them up; the timestamp says where to check.
 // The video has no Stage 7 slide (it goes from Stage 6 to Stage 8), so there is no Stage 7 here.
 //
+// "name" is Lune's short label for the stage list (two slides are both titled "What to buy");
+// "title" is the slide's own heading.
+//
 // Material ids are item ids from data/bss.js. Icons: icons/progress (gear), icons/items (materials), bees/.
 window.LUNE_GUIDE = (() => {
   const K = 1e3, M = 1e6, B = 1e9, T = 1e12;
@@ -17,7 +20,7 @@ window.LUNE_GUIDE = (() => {
     title: "BSS progression guide",
     stages: [
       {
-        id: "s1", num: 1, title: "What to buy", time: "0:30",
+        id: "s1", name: "Starter gear", num: 1, title: "What to buy", time: "0:30",
         short: "The very start: buy a few cheap upgrades and grow your hive. You don't need every item in the shop.",
         objectives: [
           { id: "s1-25", text: "Get to 25 bees", req: true, src: "voice", time: "0:40" },
@@ -39,7 +42,7 @@ window.LUNE_GUIDE = (() => {
         ],
       },
       {
-        id: "s2", num: 2, title: "What to buy", time: "3:47",
+        id: "s2", name: "Pro gear & 35 bees", num: 2, title: "What to buy", time: "3:47",
         short: "Mid-early game: Pro Shop-tier gear, more hive slots and the support bees that make your hive work.",
         objectives: [
           { id: "s2-35", text: "Buy hive slots up to 35 bees", req: true, src: "slide", time: "4:16", honey: 692 * M, note: "About 692M in total" },
@@ -73,7 +76,7 @@ window.LUNE_GUIDE = (() => {
         ],
       },
       {
-        id: "s3", num: 3, title: "What to get", time: "6:00",
+        id: "s3", name: "Masks & guards", num: 3, title: "What to get", time: "6:00",
         short: "Around 35 bees: Spirit Bear unlocks, and you work toward the first big masks and guards.",
         objectives: [
           { id: "s3-spirit", text: "Start Spirit Bear's quests at 35 bees", req: true, src: "slide", time: "6:32" },
@@ -95,7 +98,7 @@ window.LUNE_GUIDE = (() => {
         ],
       },
       {
-        id: "s4", num: 4, title: "Whichever you're closer to", time: "8:48", choice: true,
+        id: "s4", name: "Petal Belt or Diamond Mask", num: 4, title: "Whichever you're closer to", time: "8:48", choice: true,
         short: "The first expensive upgrade. Go for the one you're closer to; you'll want both eventually.",
         objectives: [
           { id: "s4-petal", text: "Collect a Spirit Petal from Spirit Bear's quests (one every 10 quests)", req: false, src: "voice", time: "9:05" },
@@ -110,7 +113,7 @@ window.LUNE_GUIDE = (() => {
         unclear: ["Around 10:00–11:30 the video also covers planters, nectar and other quest lines (Polar Bear and more). The audio wasn't clear enough to copy."],
       },
       {
-        id: "s5", num: 5, title: "Coconut gear", time: "12:50",
+        id: "s5", name: "Coconut gear", num: 5, title: "Coconut gear", time: "12:50",
         short: "Coconut Crab gear. It drops the coconuts and tropical drinks these need.",
         objectives: [
           { id: "s5-crab", text: "Beat Coconut Crab for coconuts and tropical drinks", req: false, src: "voice", time: "13:00" },
@@ -124,7 +127,7 @@ window.LUNE_GUIDE = (() => {
         ],
       },
       {
-        id: "s6", num: 6, title: "40 gifted types", time: "13:50", gifted: true,
+        id: "s6", name: "40 gifted types", num: 6, title: "40 gifted types", time: "13:50", gifted: true,
         short: "Discover 40 gifted bee types for the Supreme Star Amulet.",
         objectives: [
           { id: "s6-29", text: "Gift every bee type up to Legendary (29)", req: true, src: "slide", time: "13:52" },
@@ -141,7 +144,7 @@ window.LUNE_GUIDE = (() => {
         ],
       },
       {
-        id: "s8", num: 8, title: "Slots and mythics first", time: "15:36",
+        id: "s8", name: "50 slots & mythics", num: 8, title: "Slots and mythics first", time: "15:36",
         short: "Late early-game: fill every hive slot and get Mythics before levelling bees.",
         noStage7: true,
         objectives: [
