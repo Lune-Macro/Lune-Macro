@@ -93,7 +93,7 @@ async def main():
       lab = lambda b: pg.evaluate(f'document.querySelector("#{b} span").textContent')
       return {'bar': await pg.inner_text('#state-text'), 'tip': await pg.evaluate('document.querySelector("#sbar [data-si=state]").title'),
               'start': await pg.is_disabled('#b-start'), 'stop': await pg.is_disabled('#b-stop'), 'pause': await pg.is_disabled('#b-pause'),
-              'startL': await lab('b-start'), 'pauseL': await lab('b-pause'), 'ic': await pg.evaluate('document.getElementById("st-ic").className')}
+              'startL': await lab('b-start'), 'pauseL': await lab('b-pause'), 'ic': await pg.evaluate('document.getElementById("st-ic").className + " " + document.getElementById("st-ic").innerHTML')}
     s = await state('starting'); ck('starting: label, spinner, only stop', s['bar'] == 'Starting…' and 'starting' in s['ic'] and s['start'] and not s['stop'] and s['pause'])
     s = await state('running'); ck('running: pause + stop', s['bar'] == 'Running' and not s['pause'] and not s['stop'] and s['start'] and s['pauseL'] == 'Pause')
     s = await state('paused'); ck('paused: one Resume (F2), Start not a second Resume', s['bar'] == 'Paused' and s['pauseL'] == 'Resume' and not s['pause'] and s['start'] and s['startL'] == 'Start')
@@ -102,6 +102,11 @@ async def main():
     s = await state('stopped'); ck('stopped', s['bar'] == 'Stopped' and not s['start'] and s['stop'] and s['pause'])
     s = await state('starting'); s = await state('error', "Roblox isn't open. Open Bee Swarm Simulator and press Start again.")
     ck('error: label, icon, reason in tooltip and a toast, Start again', s['bar'] == 'Error' and "Roblox isn't open" in s['tip'] and 'error' in s['ic'] and s['startL'] == 'Start again' and not s['start'] and "Roblox isn't open" in await pg.evaluate('document.body.innerText'))
+    icons = {}
+    for st in ['running','paused','stopped','starting','stopping','error']:
+      await state(st); icons[st] = await pg.evaluate('document.getElementById("st-ic").innerHTML')
+    ck('a different icon for every state, dot hidden', len(set(icons.values())) == 6 and all('<svg' in v for v in icons.values()) and await pg.evaluate('getComputedStyle(document.getElementById("dot")).display') == 'none')
+    await pg.locator('#sbar').screenshot(path='/tmp/sbar-error.png')
     await pg.click('#sbar [data-si="state"]'); await pg.wait_for_timeout(100)
     ck('clicking the error opens the log', await pg.evaluate('document.querySelector(".page.on").dataset.sub') == 'log')
     await pg.evaluate('LuneApp.showTab("overview","dashboard")')

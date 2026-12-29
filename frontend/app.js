@@ -63,6 +63,16 @@ function renderErrors() {
   el.hidden = !LOG.errors;
   if (LOG.errors) el.innerHTML = `<b>${LOG.errors} error${LOG.errors > 1 ? "s" : ""} this session.</b> Latest: ${escH(last ? last.text : "")} <a href="#" data-go="overview/log">Open log</a>`;
 }
+// Status icons, drawn in Lune's icon style (24 grid, 1.8 stroke); designed in Figma
+// ("Lune macro status icons"). Running reuses Lune's pulse icon.
+const STATE_IC = {
+  running: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  paused: '<circle cx="12" cy="12" r="8"/><path d="M10 9.5v5M14 9.5v5"/>',
+  stopped: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
+  starting: '<path d="M20 12a8 8 0 1 1-5.6-7.6"/>',
+  stopping: '<circle cx="12" cy="12" r="8"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/>',
+  error: '<path d="M12 4.5l8.5 15h-17z"/><path d="M12 10v4M12 17h.01"/>',
+};
 const app = {
   log(kind, time, text) {
     const l = { kind: ["info", "warn", "error", "done"].includes(kind) ? kind : "info", time, text: String(text) };
@@ -94,7 +104,9 @@ const app = {
     const names = { stopped: "Stopped", starting: "Starting…", running: "Running", paused: "Paused", stopping: "Stopping…", error: "Error" };
     const hk = cfg ? cfg.hotkeys : { start: "F1", pause: "F2", stop: "F3" };
     $id("dot").className = "dot " + s;
-    $id("st-ic").className = "st-ic " + s;
+    const ic = $id("st-ic");
+    ic.className = "st-ic " + s;
+    ic.innerHTML = `<svg viewBox="0 0 24 24">${STATE_IC[s]}</svg>`;
     const tip = {
       running: `Running. ${hk.pause} pauses, ${hk.stop} stops.`,
       paused: `Paused. ${hk.pause} resumes, ${hk.stop} stops.`,

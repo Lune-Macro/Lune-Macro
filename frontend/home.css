@@ -47,17 +47,17 @@
 .sb-prev{border:1px solid var(--line);border-radius:var(--r-sm);background:var(--rail);height:40px;display:flex;align-items:center;padding:0 12px;overflow:hidden}
 .sb-prev .sbar{flex:1}
 
-/* macro states: a shape as well as a colour */
-.dot.starting,.dot.stopping{background:var(--accent)}
-.dot.error{background:var(--err)}
-.st-ic{display:none}
-.st-ic.starting,.st-ic.stopping{display:inline-block;width:9px;height:9px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--accent);animation:spin .9s linear infinite}
-.st-ic.starting~.dot,.st-ic.stopping~.dot{display:none}
-.st-ic.error{display:inline-grid;place-items:center;width:14px;height:14px;font-size:10px;font-weight:800;color:var(--err)}
-.st-ic.error::before{content:"⚠"}
-.st-ic.error~.dot{display:none}
-.dot.paused{border-radius:2px}
-.dot.stopped{border-radius:1px}
+/* macro states: an icon (shape) as well as a colour */
+.sbar .dot{display:none}
+.st-ic{display:inline-grid;place-items:center;width:14px;height:14px;flex:none}
+.st-ic svg{width:14px;height:14px;stroke-width:1.8}
+.st-ic.running{color:var(--ok)}
+.st-ic.paused{color:var(--warn)}
+.st-ic.stopped{color:var(--muted)}
+.st-ic.starting,.st-ic.stopping{color:var(--accent)}
+.st-ic.error{color:var(--err)}
+.st-ic.starting svg{animation:spin 1.1s linear infinite}
 .sbar .si.err{cursor:pointer}
 .sbar .si.err b{color:var(--err)}
-@media (prefers-reduced-motion:reduce){.st-ic.starting,.st-ic.stopping{animation:none;border-top-color:var(--accent)}}
+@media (prefers-reduced-motion:reduce){.st-ic.starting svg{animation:none}}
+@keyframes spin{to{transform:rotate(360deg)}}
