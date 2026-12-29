@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"sort"
 	"strconv"
@@ -194,7 +195,11 @@ func (c *Ctx) Update(e *discordgo.MessageEmbed, comps ...discordgo.MessageCompon
 	if comps == nil {
 		d.Components = []discordgo.MessageComponent{}
 	}
-	return c.S.InteractionRespond(c.I.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseUpdateMessage, Data: d})
+	err := c.S.InteractionRespond(c.I.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseUpdateMessage, Data: d})
+	if err != nil {
+		log.Printf("Discord refused an update (%s): %v", c.I.MessageComponentData().CustomID, err)
+	}
+	return err
 }
 
 // Registry -----------------------------------------------------------------

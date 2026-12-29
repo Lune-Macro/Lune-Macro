@@ -582,3 +582,31 @@ func TestE2EForumChannels(t *testing.T) {
 		t.Fatalf("bug should point at its forum post: %+v", r)
 	}
 }
+
+func TestE2ESetupPages(t *testing.T) {
+	b, f := e2eBot(t)
+	// Discord allows at most 5 rows of components per message
+	g := b.cfg.get(guildID)
+	for p := range setupPages {
+		if _, rows := b.setupView(g, p); len(rows) > 5 {
+			t.Errorf("setup page %d has %d rows", p+1, len(rows))
+		}
+	}
+	if _, rows := b.setupFinish(g); len(rows) > 5 {
+		t.Errorf("features page has %d rows", len(rows))
+	}
+	for p := 0; p <= len(setupPages); p++ {
+		f.reset()
+		click(b, ownerID, fmt.Sprintf("setupnav:%d", p))
+		if len(f.find("POST", "/callback")) != 1 {
+			t.Fatalf("page %d: no answer:\n%s", p, f.dump())
+		}
+	}
+	for _, x := range []string{"help", "automod", "raid", "dm", "guide", "done"} {
+		f.reset()
+		click(b, ownerID, "setupfeat:"+x)
+		if len(f.find("POST", "/callback")) == 0 {
+			t.Fatalf("feature %s: no answer:\n%s", x, f.dump())
+		}
+	}
+}

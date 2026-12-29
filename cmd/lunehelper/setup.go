@@ -56,14 +56,16 @@ var setupPages = []struct {
 		{"lmsg", "Message logs (deletes, edits)", "channel", func(g *GuildConfig) []string { return ids(g.Logs.Messages) }, func(g *GuildConfig, v []string) { g.Logs.Messages = one(v) }},
 		{"lmem", "Member logs (joins, leaves, roles)", "channel", func(g *GuildConfig) []string { return ids(g.Logs.Members) }, func(g *GuildConfig, v []string) { g.Logs.Members = one(v) }},
 		{"lmod", "Moderation logs (cases, automod)", "channel", func(g *GuildConfig) []string { return ids(g.Logs.Moderation) }, func(g *GuildConfig, v []string) { g.Logs.Moderation = one(v) }},
+	}},
+	{"More logs", "The rest of the log channels.", []setupField{
 		{"lsrv", "Server logs (channels, roles, webhooks)", "channel", func(g *GuildConfig) []string { return ids(g.Logs.Server) }, func(g *GuildConfig, v []string) { g.Logs.Server = one(v) }},
 		{"lvc", "Voice logs", "channel", func(g *GuildConfig) []string { return ids(g.Logs.Voice) }, func(g *GuildConfig, v []string) { g.Logs.Voice = one(v) }},
+		{"blog", "Bot log channel (errors, settings changes)", "channel", func(g *GuildConfig) []string { return ids(g.Logs.Bot) }, func(g *GuildConfig, v []string) { g.Logs.Bot = one(v) }},
 	}},
 	{"Roles", "Who's who. Staff can moderate; admins can change the bot's settings. People with Discord's own moderation or Manage Server permission already count.", []setupField{
 		{"staffroles", "Staff roles", "roles", func(g *GuildConfig) []string { return g.StaffRoles }, func(g *GuildConfig, v []string) { g.StaffRoles = v }},
 		{"adminroles", "Admin roles", "roles", func(g *GuildConfig) []string { return g.AdminRoles }, func(g *GuildConfig, v []string) { g.AdminRoles = v }},
 		{"updates", "Role pinged for new Lune versions (/updates)", "role", func(g *GuildConfig) []string { return ids(g.UpdatesRole) }, func(g *GuildConfig, v []string) { g.UpdatesRole = one(v) }},
-		{"blog", "Bot log channel (errors, settings changes)", "channel", func(g *GuildConfig) []string { return ids(g.Logs.Bot) }, func(g *GuildConfig, v []string) { g.Logs.Bot = one(v) }},
 	}},
 }
 
