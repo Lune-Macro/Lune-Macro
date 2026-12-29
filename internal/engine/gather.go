@@ -48,6 +48,7 @@ type bot struct {
 	hiveConfirmed bool
 	shiftOn       bool        // Lune turned Shift Lock on and hasn't turned it off yet
 	shiftSeen     bool        // the Shift Lock icon has been seen, so its absence means it's off
+	why           string      // what this gather trip is for (a quest), for the Discord message
 	logShot       *image.RGBA // the view right after clicking the quest log button
 }
 
@@ -565,6 +566,7 @@ func (b *bot) reset(convert bool) error {
 		b.parkMouse()
 		b.setShiftLock(false) // the camera checks need it off
 		b.e.Log("info", fmt.Sprintf("Resetting character (try %d)", attempt))
+		b.e.status("Resetting", fmt.Sprintf("Character %d", attempt), "", nil, false)
 
 		delay := time.Duration(250+b.cfg.Settings.KeyDelayMs) * time.Millisecond
 		for _, k := range []string{kEsc, kR, kEnter} {
@@ -689,6 +691,7 @@ func (b *bot) convert() error {
 		press()
 	}
 	b.e.Log("info", "Converting honey")
+	b.e.status("Converting", "Backpack", "", b.e.honeyImage(true, true), false)
 	start := time.Now()
 	last, lastDrop := b.readPack(), time.Now()
 	for time.Since(start) < 5*time.Minute {
@@ -718,6 +721,7 @@ func (b *bot) convert() error {
 		}
 	}
 	b.e.Log("done", fmt.Sprintf("Converted in %s", time.Since(start).Round(time.Second)))
+	b.e.status("Converting", "Backpack Emptied", "Time: "+clock(time.Since(start)), nil, false)
 	return nil
 }
 
@@ -865,6 +869,7 @@ func (b *bot) gather(p gatherPlan) (string, error) {
 		return "", err
 	}
 	b.e.Log("info", fmt.Sprintf("Traveling to %s", p.field))
+	b.e.status("Traveling", p.field, "", nil, false)
 	b.hiveConfirmed = false
 	if err := b.runScript(b.ctx, "path to "+p.field, gtf, nil); err != nil {
 		return "", err
@@ -890,6 +895,11 @@ func (b *bot) gather(p gatherPlan) (string, error) {
 		vars["TCLRKey"], vars["AFCLRKey"] = kRight, kLeft
 	}
 	b.e.Log("info", fmt.Sprintf("Gathering in %s: %s pattern, up to %d min or %d%% backpack", p.field, p.pattern, p.minutes, p.until))
+	detail := fmt.Sprintf("Limit %s - %s - %s - %s %g", clock(time.Duration(p.minutes)*time.Minute), p.pattern, sizeName(p.size), title(p.sprinkler), p.dist)
+	if b.why != "" {
+		detail += "\n\n" + title(b.why)
+	}
+	b.e.status("Gathering", p.field, detail, b.e.honeyImage(true, false), false)
 
 	limit := time.Duration(p.minutes) * time.Minute
 	start := time.Now()
@@ -986,6 +996,7 @@ func (b *bot) goHome(field, ret string) error {
 			return err
 		}
 		b.e.Log("info", "Walking back to the hive")
+		b.e.status("Traveling", "Hive", "", nil, false)
 		if err := b.runScript(b.ctx, "path from "+field, wf, nil); err != nil {
 			return err
 		}
@@ -1052,11 +1063,13 @@ func (e *Engine) gatherLoop(ctx context.Context, cfg config.Config) error {
 			e.Log("info", fmt.Sprintf("Gathering in %s for the %s", p.field, why))
 		}
 		start := time.Now()
+		b.why = why
 		reason, err := b.gather(p)
 		if err != nil {
 			return err
 		}
 		e.Log("done", fmt.Sprintf("Gathered in %s for %s (%s)", p.field, time.Since(start).Round(time.Second), reason))
+		e.status("Gathering", "Ended", fmt.Sprintf("Time %s - %s - Return: %s", clock(time.Since(start)), endReason(reason), title(p.ret)), nil, false)
 		e.OnField("", "")
 		if err := b.goHome(p.field, p.ret); err != nil {
 			return err

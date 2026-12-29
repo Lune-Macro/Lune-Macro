@@ -153,6 +153,9 @@ func (a *App) emit(name string, data ...any) {
 func (a *App) Log(kind, text string) {
 	stamp := time.Now().Format("15:04:05")
 	logFile(kind, text)
+	if a.eng != nil {
+		a.eng.HookLog(kind, text) // warnings and errors also go to Discord while the macro runs
+	}
 	a.mu.Lock()
 	if !a.ready {
 		a.pending = append(a.pending, [3]string{kind, stamp, text})
@@ -677,7 +680,7 @@ func (a *App) ToolTestWebhook() {
 		return
 	}
 	u, n, av := c.WebhookTarget()
-	webhook.Send(webhook.Target{URL: u, Name: n, Avatar: av}, "Test message", "If you can see this, your webhook works.", "done", nil, "")
+	webhook.Post(webhook.Target{URL: u, Name: n, Avatar: av}, webhook.Message{Text: webhook.Stamp(time.Now(), "Test: If you can see this, your webhook works."), Color: webhook.White})
 	a.Log("info", "Test message sent. Check your Discord channel.")
 }
 

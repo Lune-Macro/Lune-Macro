@@ -247,6 +247,7 @@ func (b *bot) questField(cfg config.Config, slots []config.Slot) (config.Slot, s
 			reason = "(only goals you do yourself are left)"
 		}
 		e.Log("info", fmt.Sprintf("Visiting %s %s", g.Name(), reason))
+		e.status("Traveling", g.Name(), title(reason), nil, false)
 		e.questVisit[g] = time.Now()
 		if _, err := b.visitGiver(g); err != nil {
 			return config.Slot{}, "", false, err
@@ -257,8 +258,12 @@ func (b *bot) questField(cfg config.Config, slots []config.Slot) (config.Slot, s
 		}
 		again := b.readQuests([]quests.Giver{g})
 		if nq, ok := again[g]; ok {
+			if q.Found && q.Done() && (!nq.Found || nq.Name != q.Name) {
+				e.status("Completed", fmt.Sprintf("%s Quest: %s", g.Name(), orNone(q.Name)), "", nil, cfg.Webhook.QuestPings)
+			}
 			if nq.Found && (!q.Found || q.Done()) && !nq.Done() {
 				e.Log("done", fmt.Sprintf("New %s quest: %s", g.Name(), orNone(nq.Name)))
+				e.status("Starting", fmt.Sprintf("%s Quest: %s", g.Name(), orNone(nq.Name)), goalLines(nq), nil, false)
 				e.questsDone++
 			}
 			qs[g] = nq

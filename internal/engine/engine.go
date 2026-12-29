@@ -73,6 +73,7 @@ type Engine struct {
 	lastErr    string         // why the last run ended on an error
 
 	honey honeyTrack // the dashboard's honey (kept after a stop)
+	hook  hookState  // Discord status messages for the current run
 
 	offMu     sync.Mutex // cached topOffset for the honey/pollen readers
 	offRect   win.Rect
@@ -412,6 +413,10 @@ func (e *Engine) run(ctx context.Context) {
 		}
 		win.ReleaseAll()
 		e.OnField("", "")
+		if failed == "" {
+			e.status("End", "Macro", fmt.Sprintf("Ran for %s", clock(time.Since(e.startedAt))), nil, false)
+		}
+		defer e.hookEnd()
 		if win.IsWindow(e.Hwnd) { // the dashboard keeps the honey you had when the macro stopped
 			e.noteHoney(e.ReadHoney())
 		}
@@ -430,6 +435,7 @@ func (e *Engine) run(ctx context.Context) {
 		e.mu.Unlock()
 	}()
 	cfg := e.GetConfig()
+	e.hookStart(cfg)
 	e.Log("info", "Starting Lune...")
 	if !e.Attach() {
 		failed = "Roblox isn't open. Open Bee Swarm Simulator and press Start again."
@@ -450,7 +456,7 @@ func (e *Engine) run(ctx context.Context) {
 		msg = "Honey: " + Commas(e.honeyStart)
 		e.Log("info", msg)
 	}
-	webhook.Send(hookTarget(cfg), "Macro started", msg, "info", nil, "")
+	e.status("Begin", "Macro", msg, e.honeyImage(true, true), false)
 	if err := e.routine(ctx, cfg); err != nil && !errors.Is(err, ErrStopped) {
 		e.Log("error", err.Error())
 		failed = err.Error()
@@ -463,6 +469,7 @@ func (e *Engine) routine(ctx context.Context, cfg config.Config) error {
 	defer stopReports()
 	go Safe(e.Log, "honey reports", func() { e.honeyReports(rctx, cfg) })
 	go Safe(e.Log, "honey counter", func() { e.honeyLive(rctx) })
+	go Safe(e.Log, "Discord honey message", func() { e.hookLive(rctx.Done()) })
 	e.slotIdx = 0
 	if e.questVisit == nil {
 		e.questVisit = map[quests.Giver]time.Time{}
@@ -482,7 +489,6 @@ func (e *Engine) routine(ctx context.Context, cfg config.Config) error {
 		}
 		win.ReleaseAll()
 		e.Log("warn", fmt.Sprintf("No honey or pollen made in %d minutes, so Lune looks stuck. Resetting.", int(stuckAfter.Minutes())))
-		webhook.Send(hookTarget(cfg), "Stuck, resetting", fmt.Sprintf("No honey or pollen change for %d minutes.", int(stuckAfter.Minutes())), "warn", win.CaptureGame(e.Rect, 0, 0, 0, 0), "")
 	}
 }
 
@@ -509,11 +515,7 @@ func (e *Engine) honeyReports(ctx context.Context, cfg config.Config) {
 			}
 		}
 		e.Log("info", msg)
-		if cfg.Webhook.Screenshots {
-			webhook.Send(hookTarget(cfg), "Honey update", msg, "info", win.CaptureGame(e.Rect, 0, 0, 0, 0), cfg.Webhook.PingUser)
-		} else {
-			webhook.Send(hookTarget(cfg), "Honey update", msg, "info", nil, "")
-		}
+		e.status("Reporting", "Honey", msg, e.honeyImage(true, true), false)
 	}
 }
 
