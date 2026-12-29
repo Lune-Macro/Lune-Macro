@@ -65,6 +65,7 @@ type HelpConfig struct {
 	Rules         []HelpRule `json:"rules"`
 	Ignore        Ignore     `json:"ignore"`
 	GuideMessage  string     `json:"guide_message"` // pinned guide's message ID
+	AnswerStaff   bool       `json:"answer_staff"`  // also answer staff (handy for testing)
 }
 
 type ModConfig struct {

@@ -257,7 +257,7 @@ func (b *Bot) helpDetect(m *discordgo.Message, g GuildConfig, parent string) {
 	if !h.Enabled || g.HelpChannel == "" || m.ChannelID == g.HelpChannel || parent == g.HelpChannel {
 		return
 	}
-	if ignored(h.Ignore, m.ChannelID, parent, m.Member, m.Author.ID) || b.isStaff(m.GuildID, m.ChannelID, m.Member) {
+	if ignored(h.Ignore, m.ChannelID, parent, m.Member, m.Author.ID) || (!h.AnswerStaff && b.isStaff(m.GuildID, m.ChannelID, m.Member)) {
 		return
 	}
 	r := MatchHelp(h.Rules, m.Content)
@@ -508,7 +508,7 @@ func (b *Bot) helpCommands() []*Command {
 				sub("edit", "Edit a rule", &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "rule", Description: "Which rule", Required: true, Autocomplete: true}),
 				sub("toggle", "Turn a rule on or off", &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "rule", Description: "Which rule", Required: true, Autocomplete: true}),
 				sub("remove", "Remove a rule", &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "rule", Description: "Which rule", Required: true, Autocomplete: true}),
-				sub("settings", "Turn detection on/off and set cooldowns", optBool("enabled", "Detection on", false), optInt("user_cooldown", "Minutes before answering the same person again", false, 1, 1440), optInt("channel_quiet", "Seconds before the same answer in the same channel", false, 10, 3600)),
+				sub("settings", "Turn detection on/off and set cooldowns", optBool("enabled", "Detection on", false), optInt("user_cooldown", "Minutes before answering the same person again", false, 1, 1440), optInt("channel_quiet", "Seconds before the same answer in the same channel", false, 10, 3600), optBool("answer_staff", "Answer staff too (off by default; handy for testing)", false)),
 				sub("ignore", "Ignore (or stop ignoring) a channel or role", optChan("channel", "Channel", false), optRole("role", "Role", false)),
 				sub("reset", "Go back to the default rules"),
 			},
@@ -540,7 +540,7 @@ func (b *Bot) cmdHelpDetect(c *Ctx) error {
 		if !g.Help.Enabled {
 			state = "**off**"
 		}
-		head := fmt.Sprintf("Detection is %s. Help channel: %s. Cooldown: %d min per person, %ds per channel.\n\n", state, chanOr(g.HelpChannel), g.Help.CooldownMin, g.Help.ChannelQuietS)
+		head := fmt.Sprintf("Detection is %s. Help channel: %s. Cooldown: %d min per person, %ds per channel. Staff: %s.\n\n", state, chanOr(g.HelpChannel), g.Help.CooldownMin, g.Help.ChannelQuietS, map[bool]string{true: "answered", false: "not answered"}[g.Help.AnswerStaff])
 		return c.Reply(Embed(colDark, "Support detection", trunc(head+strings.Join(lines, "\n"), 4000)), true)
 	case "test":
 		msg := c.Str("message")
@@ -600,6 +600,9 @@ func (b *Bot) cmdHelpDetect(c *Ctx) error {
 			}
 			if c.Has("channel_quiet") {
 				g.Help.ChannelQuietS = c.Int("channel_quiet", 120)
+			}
+			if c.Has("answer_staff") {
+				g.Help.AnswerStaff = c.Bool("answer_staff", false)
 			}
 			return nil
 		})

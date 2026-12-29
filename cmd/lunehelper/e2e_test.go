@@ -375,6 +375,15 @@ func TestE2EHelpDetection(t *testing.T) {
 	if len(f.find("POST", "/channels/")) != 0 {
 		t.Fatal("answered staff")
 	}
+	_, _ = b.cfg.edit(guildID, func(g *GuildConfig) error { g.Help.AnswerStaff = true; return nil })
+	b.am = newAMState()
+	b.hcd.m = nil // the channel cooldown would (rightly) hold back a second identical answer
+	say(b, userBob, "is lune broken?") // unless that's turned on
+	if len(f.find("POST", "/channels/"+chanGeneral+"/messages")) != 1 {
+		t.Fatalf("answer_staff didn't answer staff:\n%s", f.dump())
+	}
+	_, _ = b.cfg.edit(guildID, func(g *GuildConfig) error { g.Help.AnswerStaff = false; return nil })
+	f.reset()
 	say(b, ownerID, "i love lune") // not a question
 	if len(f.find("POST", "/channels/")) != 0 {
 		t.Fatal("answered normal chat")
