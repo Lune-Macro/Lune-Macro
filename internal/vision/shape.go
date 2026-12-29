@@ -182,6 +182,34 @@ func Amber(r, g, b uint8) bool {
 	return R >= 235 && B <= 30 && G*100 >= R*66 && G*100 <= R*88
 }
 
+// HiveOrange is the deep orange of a hive's frame seen up close (Natro's hive colours D28F0C,
+// C08200 and their darker alt-UI versions, with room for lighting): no blue, green 60-76% of red.
+// It is what fills the screen when the camera is pressed against your hive.
+func HiveOrange(r, g, b uint8) bool {
+	R, G, B := int(r), int(g), int(b)
+	return R >= 120 && B*100 <= R*15 && G*100 >= R*60 && G*100 <= R*76
+}
+
+// HiveOrangeShare is the share of sampled pixels in region that are HiveOrange.
+func HiveOrangeShare(h *image.RGBA, region image.Rectangle, step int) float64 {
+	region = region.Intersect(h.Bounds())
+	if region.Empty() {
+		return 0
+	}
+	step = max(step, 1)
+	n, hit := 0, 0
+	for y := region.Min.Y; y < region.Max.Y; y += step {
+		for x := region.Min.X; x < region.Max.X; x += step {
+			i := h.PixOffset(x, y)
+			n++
+			if HiveOrange(h.Pix[i], h.Pix[i+1], h.Pix[i+2]) {
+				hit++
+			}
+		}
+	}
+	return float64(hit) / float64(n)
+}
+
 // AmberShare is the share of sampled pixels in region that are honeycomb-coloured (step skips pixels for speed).
 func AmberShare(h *image.RGBA, region image.Rectangle, step int) float64 {
 	region = region.Intersect(h.Bounds())

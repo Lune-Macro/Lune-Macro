@@ -400,16 +400,16 @@ func (b *bot) healthDead() bool {
 	return in(r) && in(g) && in(bl)
 }
 
-// setHiveCamera points the camera away from the hive, which is the direction every path assumes
-// (Natro's nm_SetHiveCameraDirection). Natro looks for exact honeycomb colours; Lune instead turns
-// the camera all the way round in 45° steps, scores each view by how much lit honeycomb is in the
-// middle of the screen, and turns to face directly away from the best one. That copes with
-// graphics settings, day/night and zoom, and it can tell when the camera keys aren't working.
+// setHiveCamera turns the camera to face your hive, which is the direction every Natro path starts
+// from ("forward" walks to the hive's ledge, "right" heads for the ramp). This follows Natro's
+// nm_SetHiveCameraDirection: after a reset the camera sits close behind you, so in the view looking
+// away from the hive it is pressed into the hive and the bottom of the screen is solid hive orange.
+// Natro finds that view and turns 180°. Lune takes all 8 views (45° each) first and picks the one
+// with the most hive orange, so a stray orange object can't win, and falls back to the honeycomb
+// itself if the camera is too far out to touch the hive.
 func (b *bot) setHiveCamera() (bool, error) {
 	w, h := b.e.Rect.W, b.e.Rect.H
-	region := image.Rect(w/3, b.offY+130, 2*w/3, 3*h/4)
 	settle := time.Duration(300+b.cfg.Settings.KeyDelayMs) * time.Millisecond
-	scores := make([]float64, 8)
 	shots := make([]*image.RGBA, 0, 9)
 	moved := 0.0
 	for i := 0; i <= 8; i++ {
@@ -421,29 +421,12 @@ func (b *bot) setHiveCamera() (bool, error) {
 			moved = max(moved, vision.Diff(shots[i-1], img, 8))
 		}
 		shots = append(shots, img)
-		if i == 8 {
-			break // back where we started
-		}
-		scores[i] = vision.AmberShare(img, region, 4)
-		if err := b.tap(kRotRight, 1); err != nil {
-			return false, err
+		if i < 8 {
+			if err := b.tap(kRotRight, 1); err != nil {
+				return false, err
+			}
 		}
 	}
-	// the hive straight ahead also shows at the edges of the views either side, so score each
-	// direction together with its neighbours
-	at := func(i int) float64 { return scores[(i+8)%8] }
-	smooth := func(i int) float64 { return at(i-1) + 2*at(i) + at(i+1) }
-	best := 0
-	for i := range scores {
-		if smooth(i) > smooth(best) {
-			best = i
-		}
-	}
-	pct := make([]string, 8)
-	for i, sc := range scores {
-		pct[i] = fmt.Sprintf("%.0f%%", sc*100)
-	}
-	b.e.Log("info", fmt.Sprintf("Honeycomb in view at each 45° turn: %s", strings.Join(pct, " ")))
 	fail := func(why string) (bool, error) {
 		path := saveDebug("hive-camera", montage(shots, 6))
 		b.e.Log("warn", why+" Saved the 8 camera views to "+path)
@@ -455,10 +438,13 @@ func (b *bot) setHiveCamera() (bool, error) {
 	if full := vision.Diff(shots[0], shots[8], 8); full > 25 {
 		b.e.Log("warn", fmt.Sprintf("After 8 turns the view didn't come back to the start (difference %.0f). Each press may not be 45°.", full))
 	}
-	if scores[best] < 0.01 || smooth(best) < 2*smooth(best+4)+0.01 {
+	face, info, ok := hiveFacing(shots[:8], b.offY)
+	b.e.Log("info", info)
+	if !ok {
 		return fail("Couldn't tell which way the hive is.")
 	}
-	if err := b.tap(kRotRight, (best+4)%8); err != nil { // face away from the hive
+	// 8 presses brought the camera back to view 0, so view N is N more presses
+	if err := b.tap(kRotRight, face); err != nil {
 		return false, err
 	}
 	return true, b.tap(kZoomOut, 5)

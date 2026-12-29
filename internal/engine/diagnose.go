@@ -75,13 +75,14 @@ func (e *Engine) Diagnose() {
 	makeHoney, eb := b.eButton()
 	blue, white := vision.Banner(full, image.Rect(w/2-140, b.offY+42, w/2+140, b.offY+96))
 	amber := vision.AmberShare(full, image.Rect(w/3, b.offY+130, 2*w/3, 3*h/4), 4)
+	pressed := vision.HiveOrangeShare(full, image.Rect(0, 3*h/4, w, h), 4)
 	hive, hiveWhich := colourScore(b.grab(0, 3*h/4, w, h/4), "hive.", 4, need)
 	spawn, spawnWhich := colourScore(b.grab(0, 0, w, h/4), "spawn.", 5, need)
 
 	e.Log("info", fmt.Sprintf("Game area %d×%d at (%d,%d), top bar offset %d", w, h, e.Rect.X, e.Rect.Y, b.offY))
 	e.Log("info", fmt.Sprintf("At hive: %s · E prompt: %s · Make honey prompt: %s · Collect pollen text: %s · Red cannon (Natro picture): %s",
 		yes[b.atHive()], yes[eb], yes[eb && makeHoney], yes[b.collectPollen()], yes[b.see("redcannon", w/2-200, b.offY, 400, 125, 2)]))
-	e.Log("info", fmt.Sprintf("Prompt banner: %.0f%% blue, %.0f%% white · Honeycomb in the middle of the screen: %.0f%%", blue*100, white*100, amber*100))
+	e.Log("info", fmt.Sprintf("Prompt banner: %.0f%% blue, %.0f%% white · Honeycomb in the middle of the screen: %.0f%% · Hive orange in the bottom quarter (camera pressed into the hive): %.0f%%", blue*100, white*100, amber*100, pressed*100))
 	e.Log("info", fmt.Sprintf("Backpack pixel #%02X%02X%02X → %d%%", r, g, bl, vision.BackpackPercent(r, g, bl)))
 	e.Log("info", fmt.Sprintf("Natro hive colours in the bottom quarter: %d of %d (best: %s)", hive, need, orNone(hiveWhich)))
 	e.Log("info", fmt.Sprintf("Spawn pad colours in the top quarter: %d of %d needed (best: %s)", spawn, need, orNone(spawnWhich)))
