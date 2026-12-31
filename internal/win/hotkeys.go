@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 )
@@ -27,7 +28,19 @@ var (
 	pUnhookWindowsHook  = user32.NewProc("UnhookWindowsHookEx")
 	pCallNextHookEx     = user32.NewProc("CallNextHookEx")
 	pGetModuleHandleW   = kernel32.NewProc("GetModuleHandleW")
+	pFindWindowW        = user32.NewProc("FindWindowW")
 )
+
+var LuneIdle atomic.Bool
+
+var natroTitle, _ = syscall.UTF16PtrFromString("Natro Macro")
+
+func natroOpen() bool {
+	h, _, _ := pFindWindowW.Call(0, uintptr(unsafe.Pointer(natroTitle)))
+	return h != 0
+}
+
+func yieldToNatro() bool { return LuneIdle.Load() && natroOpen() }
 
 type msg struct {
 	hwnd    uintptr
@@ -69,6 +82,9 @@ var (
 			if ok && !injected {
 				switch wParam {
 				case 0x100, 0x104: // key down
+					if !hookDown[k.vk] && yieldToNatro() {
+						break
+					}
 					first := !hookDown[k.vk]
 					hookDown[k.vk] = true
 					hookMu.Unlock()
@@ -77,9 +93,11 @@ var (
 					}
 					return 1 // swallow it, like Natro's hotkeys
 				case 0x101, 0x105: // key up
-					delete(hookDown, k.vk)
-					hookMu.Unlock()
-					return 1
+					if hookDown[k.vk] {
+						delete(hookDown, k.vk)
+						hookMu.Unlock()
+						return 1
+					}
 				}
 			}
 			hookMu.Unlock()

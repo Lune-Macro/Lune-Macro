@@ -61,7 +61,12 @@ func NewApp() *App {
 		a.Log("error", warn)
 	}
 	a.eng = engine.New(a.config, a.Log)
-	a.eng.OnState = func(s engine.State, why string) { a.noteBotState(s); a.emit("state", string(s), why) }
+	win.LuneIdle.Store(true)
+	a.eng.OnState = func(s engine.State, why string) {
+		win.LuneIdle.Store(s == engine.Stopped || s == engine.Error)
+		a.noteBotState(s)
+		a.emit("state", string(s), why)
+	}
 	if h, ok := engine.LoadHoney(honeyPath()); ok {
 		a.eng.RestoreHoney(h)
 	}
