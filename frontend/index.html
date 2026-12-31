@@ -28,7 +28,7 @@
     </nav>
     <span class="rail-sep"></span>
     <a class="rail-foot" href="https://discord.gg/P6Z3xewhE6" target="_blank" title="Discord"><svg viewBox="0 0 24 24"><path d="M8 17c-2 0-4-1-5-2 0-4 1-8 3-10 1-.5 2-1 3-1l1 1.5h4L15 4c1 0 2 .5 3 1 2 2 3 6 3 10-1 1-3 2-5 2l-1-2"/><circle cx="9" cy="11.5" r="1.2"/><circle cx="15" cy="11.5" r="1.2"/></svg></a>
-    <span class="ver" id="ver">v0.18.0</span>
+    <span class="ver" id="ver">v0.19.2</span>
   </aside>
 
   <div class="main">
@@ -42,7 +42,6 @@
     </header>
 
     <main id="content">
-      <!-- ===== Overview ===== -->
       <section class="page home-page" data-tab="overview" data-sub="dashboard" data-label="Dashboard" data-ic="grid">
         <div class="home-bar"><span class="home-hidden" id="home-hidden"></span><span class="grow"></span><button class="btn ghost sm" id="home-custom" title="The status bar and hidden sections">Customize</button></div>
         <div class="home-grid" id="home-grid">
@@ -77,7 +76,6 @@
         <div class="card logbox" id="log"></div>
       </section>
 
-      <!-- ===== Hive Builder ===== -->
       <section class="page hv-page" data-tab="hive" data-sub="builder" data-label="Hive" data-ic="grid">
         <div class="hv-loading" id="hv-loading"><div class="spin"></div><span>Loading hive…</span></div>
         <div class="hv" id="hv-body" hidden>
@@ -172,12 +170,6 @@
         </div>
       </section>
 
-
-
-      <!-- ===== Bugs & Bosses ===== -->
-
-
-      <!-- ===== Misc ===== -->
       <section class="page" data-tab="overview" data-sub="tools" data-label="Tools" data-ic="tool">
         <div class="card note">Make sure <span class="appname">Lune</span> can see and control Roblox on this PC. Run these with Bee Swarm open.</div>
         <div class="label">Checks</div>
@@ -190,7 +182,6 @@
           <div class="row"><div class="grow"><b>Check quests</b><span>Reads your pinned quests (and the Quest Menu if a giver isn't pinned) for every giver that's on in Macro → Quests, and logs each goal and what Lune will do with it. Doesn't walk anywhere.</span></div><button class="btn" data-tool="tool_check_quests">Run</button></div>
         </div>
       </section>
-      <!-- ===== Macro ===== -->
       <section class="page" data-tab="macro" data-sub="gather" data-label="Gather" data-ic="flower">
         <div class="card note"><b>New: gathering.</b> Lune resets to your hive, travels to each field with Natro Macro's paths, places your sprinkler, gathers until the time or backpack limit, then goes back and makes honey. Before the first run, set your <a href="#" data-go="settings/macro">hive slot and exact move speed</a> in Settings → Macro.</div>
         <div class="label">Gather slots</div>
@@ -229,7 +220,6 @@
         <div class="label">Priority</div>
         <div class="list"><div class="row"><div class="grow"><b>Quest order</b><span>Which quest gets the field when two want one</span></div><select data-path="quests.order"><option value="spirit_first">Spirit Bear first</option><option value="polar_first">Polar Bear first</option></select></div></div>
       </section>
-      <!-- ===== Kill ===== -->
       <section class="page hv-page pl-page" data-tab="kill" data-sub="mobs" data-label="Mobs &amp; bosses" data-ic="target">
         <div class="hv">
           <section class="hv-right">
@@ -273,7 +263,6 @@
         <div class="card note" id="ks-rec"></div>
       </section>
 
-      <!-- ===== Progress ===== -->
       <section class="page pg-page pg-guide" data-tab="progress" data-sub="guide" data-label="Guide" data-ic="bookmark" id="pg-view">
         <div class="pg-top">
           <label class="pg-f"><span>Profile</span><span class="pg-row"><select id="pg-prof"></select><button class="ib" id="pg-prof-more" title="Profile options"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg></button></span></label>
@@ -303,7 +292,6 @@
         <p class="pg-missing" id="pg-gift-missing"></p>
       </section>
 
-      <!-- ===== Collect ===== -->
       <section class="page hv-page pl-page" data-tab="collect" data-sub="inventory" data-label="Inventory" data-ic="box">
         <div class="hv">
           <section class="hv-right">
@@ -354,7 +342,6 @@
           <div class="row"><div class="grow"><b>Amount</b></div><input type="number" min="1" max="99999" data-path="collect.shrine_amount" data-type="int"></div>
         </div>
             </section>
-      <!-- ===== Settings ===== -->
       <section class="page" data-tab="settings" data-sub="general" data-label="General" data-ic="sliders">
         <div class="label">Startup</div>
         <div class="list">
@@ -476,6 +463,25 @@
           <div class="row"><div class="grow"><b>Allowed user IDs</b><span>Only these Discord users can use the commands. Separate several with commas. (Discord → Settings → Advanced → Developer Mode, then right-click your name → Copy User ID.)</span></div><input type="text" spellcheck="false" placeholder="e.g. 123456789012345678" data-path="bot.users"></div>
         </div>
       </section>
+      <section class="page" data-tab="settings" data-sub="phone" data-label="Phone app" data-ic="pulse">
+        <div class="label">Phone app</div>
+        <div class="card note">See every update, live honey and screenshots on your phone, get notified about errors and finished quests, and start, pause or stop Lune from anywhere. It works on Android and iPhone, without Discord.</div>
+        <div class="list">
+          <div class="row"><div class="grow"><b>Phone app</b><span id="ph-state">Connects while Lune is open.</span></div><label class="tg"><input type="checkbox" data-path="phone.enabled"><span></span></label></div>
+        </div>
+        <div id="ph-pair" hidden>
+          <div class="label">Pair a phone</div>
+          <div class="card ph-card">
+            <div id="ph-qr" aria-label="Pairing QR code"></div>
+            <div class="ph-side">
+              <ol><li>Scan this with your phone's camera.</li><li>Add the page to your home screen.</li><li>If it asks for a code, use this one.</li></ol>
+              <code id="ph-code"></code>
+              <div class="btns"><button class="btn primary" id="ph-copy">Copy code</button><button class="btn" id="ph-new">New code…</button></div>
+            </div>
+          </div>
+          <div class="card note">Anyone with this code can see and control Lune, so don't share it or show it on stream. Everything is encrypted between this PC and your phone.</div>
+        </div>
+      </section>
       <section class="page" data-tab="settings" data-sub="data" data-label="Data" data-ic="box">
         <div class="label">Backups</div>
         <div class="card note">A backup holds your settings, hives, gear loadouts, macro profiles, themes and custom icons.</div>
@@ -543,5 +549,7 @@
 <script src="home.js"></script>
 <script src="app.js"></script>
 <script src="settings.js"></script>
+<script src="qr.js"></script>
+<script src="phone.js"></script>
 </body>
 </html>

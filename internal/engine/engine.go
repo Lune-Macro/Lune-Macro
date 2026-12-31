@@ -1,6 +1,5 @@
 //go:build windows
 
-// Package engine runs the macro: start / pause / stop, with the routine on its own goroutine.
 package engine
 
 import (
@@ -23,14 +22,10 @@ import (
 	"lune/internal/win"
 )
 
-// ErrStopped is returned from Check/Sleep when the user stops the macro.
 var ErrStopped = errors.New("stopped")
 
 type State string
 
-// The macro's states. Starting: Start was pressed and Lune is finding Roblox. Stopping: Stop was
-// pressed and the run is letting go (keys, the last honey reading). Error: the last run ended on
-// an error (LastError says which) and nothing is running.
 const (
 	Stopped  State = "stopped"
 	Starting State = "starting"
@@ -40,42 +35,41 @@ const (
 	Error    State = "error"
 )
 
-// Idle: nothing is running (stopped, or stopped on an error).
 func (s State) Idle() bool { return s == Stopped || s == Error }
 
 type Engine struct {
 	GetConfig func() config.Config
 	Log       func(kind, text string)
-	OnState   func(State, string) // the state, and the error message when it's Error
+	OnState   func(State, string)
 	OnHoney   func(HoneyInfo)
 	OnQuests  func([]quests.Quest)
-	OnField   func(field, why string) // the field the run is working in ("" between trips or when stopped)
+	OnField   func(field, why string)
 
 	mu      sync.Mutex
 	state   State
 	cancel  context.CancelFunc
 	ctx     context.Context
-	resume  chan struct{} // closed while running, open (blocking) while paused
-	resumes int           // counts resumes, so loops can re-press the mouse after a pause
+	resume  chan struct{}
+	resumes int
 
 	Hwnd       uintptr
 	Rect       win.Rect
 	startedAt  time.Time
 	honeyStart int64
-	slotIdx    int // which gather slot is next
+	slotIdx    int
 
-	questVisit map[quests.Giver]time.Time // last time Lune talked to each quest giver
+	questVisit map[quests.Giver]time.Time
 	questsDone int
 	questMu    sync.Mutex
-	questNow   []quests.Quest // last quest read, for the Quests page
-	idle       atomic.Bool    // waiting on purpose (nothing to do), so the stuck check doesn't count it
-	runDone    chan struct{}  // closed when the last run has fully finished
-	lastErr    string         // why the last run ended on an error
+	questNow   []quests.Quest
+	idle       atomic.Bool
+	runDone    chan struct{}
+	lastErr    string
 
-	honey honeyTrack // the dashboard's honey (kept after a stop)
-	hook  hookState  // Discord status messages for the current run
+	honey honeyTrack
+	hook  hookState
 
-	offMu     sync.Mutex // cached topOffset for the honey/pollen readers
+	offMu     sync.Mutex
 	offRect   win.Rect
 	offVal    int
 	offAt     time.Time
@@ -94,22 +88,20 @@ func (e *Engine) paused() bool { return e.State() == Paused }
 
 func (e *Engine) resumeCount() int { e.mu.Lock(); defer e.mu.Unlock(); return e.resumes }
 
-// setState is called with e.mu held; OnState only emits an event, so calling it here keeps events in order.
 func (e *Engine) setState(s State) {
 	e.state = s
 	if s != Error {
 		e.lastErr = ""
 	}
 	e.OnState(s, e.lastErr)
-	hs := "stopped" // honey tracking only knows running / paused / stopped
+	hs := "stopped"
 	if s == Running || s == Paused {
 		hs = string(s)
 	}
-	e.honey.setState(hs) // paused / stopped: the rate shows 0 and starts fresh on resume
+	e.honey.setState(hs)
 	e.OnHoney(e.honey.info())
 }
 
-// Start begins a run (or resumes when paused).
 func (e *Engine) Start() {
 	e.mu.Lock()
 	switch e.state {
@@ -125,11 +117,9 @@ func (e *Engine) Start() {
 	r := make(chan struct{})
 	close(r)
 	e.resume = r
-	e.honey.begin() // a new session: session honey and the rate start over
+	e.honey.begin()
 	e.setState(Starting)
 	ctx := e.ctx
-	// only one run at a time: a new run waits for the previous one (stopped, but maybe still
-	// letting go of keys or finishing a screenshot) to end, so two never share the engine
 	prev, done := e.runDone, make(chan struct{})
 	e.runDone = done
 	e.mu.Unlock()
@@ -142,7 +132,7 @@ func (e *Engine) Start() {
 				e.Log("warn", "The last run took a long time to stop. Starting anyway.")
 			}
 		}
-		if ctx.Err() != nil { // stopped while waiting for the last run
+		if ctx.Err() != nil {
 			e.mu.Lock()
 			if e.ctx == ctx && e.state == Stopping {
 				e.setState(Stopped)
@@ -154,7 +144,6 @@ func (e *Engine) Start() {
 	}()
 }
 
-// Pause toggles pause/resume.
 func (e *Engine) Pause() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -178,7 +167,7 @@ func (e *Engine) Stop() {
 	switch e.state {
 	case Stopped, Stopping:
 		return
-	case Error: // acknowledging the error
+	case Error:
 		e.setState(Stopped)
 		return
 	}
@@ -191,14 +180,12 @@ func (e *Engine) Stop() {
 		close(e.resume)
 	}
 	win.ReleaseAll()
-	e.setState(Stopping) // the run sets Stopped once it has let go
+	e.setState(Stopping)
 	e.Log("info", "Stopping")
 }
 
-// LastError is why the last run ended on an error ("" if it didn't).
 func (e *Engine) LastError() string { e.mu.Lock(); defer e.mu.Unlock(); return e.lastErr }
 
-// Check returns ErrStopped when stopped and blocks while paused. Call it often.
 func (e *Engine) Check(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ErrStopped
@@ -216,7 +203,6 @@ func (e *Engine) Check(ctx context.Context) error {
 	return nil
 }
 
-// Sleep waits d, still reacting to pause/stop.
 func (e *Engine) Sleep(ctx context.Context, d time.Duration) error {
 	end := time.Now().Add(d)
 	for time.Now().Before(end) {
@@ -228,7 +214,6 @@ func (e *Engine) Sleep(ctx context.Context, d time.Duration) error {
 	return e.Check(ctx)
 }
 
-// Attach finds Roblox, focuses it and refreshes the game rectangle.
 func (e *Engine) Attach() bool {
 	e.Hwnd = win.FindRoblox()
 	if e.Hwnd == 0 {
@@ -239,7 +224,6 @@ func (e *Engine) Attach() bool {
 	return e.Rect.Ok()
 }
 
-// setQuests stores what was read from the quest log and tells the interface.
 func (e *Engine) setQuests(qs map[quests.Giver]quests.Quest) {
 	var list []quests.Quest
 	for _, g := range quests.All {
@@ -253,19 +237,14 @@ func (e *Engine) setQuests(qs map[quests.Giver]quests.Quest) {
 	e.OnQuests(list)
 }
 
-// Quests returns the last quests Lune read.
 func (e *Engine) Quests() []quests.Quest {
 	e.questMu.Lock()
 	defer e.questMu.Unlock()
 	return append([]quests.Quest(nil), e.questNow...)
 }
 
-// stuckAfter is how long honey and pollen can stay the same before Lune resets.
 const stuckAfter = 5 * time.Minute
 
-// watchdog reads honey and pollen every 20 seconds. While gathering, pollen goes up; while making
-// honey, honey goes up; travelling takes a minute or two. If neither changes for stuckAfter (time
-// spent paused doesn't count), it flags stuck and cancels the gather loop.
 func (e *Engine) watchdog(ctx context.Context, cancel context.CancelFunc, stuck *atomic.Bool) {
 	t := time.NewTicker(20 * time.Second)
 	defer t.Stop()
@@ -316,13 +295,12 @@ func (e *Engine) watchdog(ctx context.Context, cancel context.CancelFunc, stuck 
 
 var pollenRe = regexp.MustCompile(`([0-9][0-9,.]*)\s*/\s*([0-9][0-9,.]*)`)
 
-// ReadPollen reads how much pollen is in the backpack from the top bar, or -1 if it can't.
 func (e *Engine) ReadPollen() int64 {
 	if !e.Rect.Ok() {
 		return -1
 	}
 	off := e.uiOffset()
-	img := win.CaptureGame(e.Rect, e.Rect.W/2+58, max(0, off+2), 262, 34) // just the numbers, past the "Pollen" label
+	img := win.CaptureGame(e.Rect, e.Rect.W/2+58, max(0, off+2), 262, 34)
 	white := func(r, g, b uint8) bool { return min(r, g, b) > 200 }
 	m := pollenRe.FindStringSubmatch(strings.NewReplacer("O", "0", "o", "0", "l", "1", "I", "1", " ", "").Replace(ocr.Text(vision.Ink(img, white), 3)))
 	if m == nil {
@@ -337,30 +315,30 @@ func (e *Engine) ReadPollen() int64 {
 	return v
 }
 
-// ReadHoney reads the honey counter in the top bar.
 func (e *Engine) ReadHoney() int64 {
 	if !e.Rect.Ok() {
 		return 0
 	}
-	x := max(0, e.Rect.W/2-320)
-	off := e.uiOffset()
-	// the counter must be on screen: anything covering it (Lune's own window most often) would be
-	// read instead, e.g. only the last digits showing past Lune's edge
-	r := e.Rect
-	y := r.Y + max(0, off) + 25
-	if !win.Shows(e.Hwnd, [2]int{r.X + x + 10, y}, [2]int{r.X + x + 160, y}, [2]int{r.X + x + 310, y}) {
+	h, covered := readHoney(e.Hwnd, e.Rect, e.uiOffset())
+	if covered {
 		e.noteCovered()
-		return 0
 	}
-	img := win.CaptureGame(e.Rect, x, max(0, off), 320, 50)
-	// the honey digits are yellow with a dark outline: keep only the yellow, then read it
-	if h := ocr.Number(vision.Ink(img, vision.HoneyText), 3); h > 0 {
-		return h
-	}
-	return ocr.Number(win.CaptureGame(e.Rect, x, 0, 320, 70), 3)
+	return h
 }
 
-// noteCovered logs (at most every 5 minutes) that the honey counter couldn't be seen.
+func readHoney(hwnd uintptr, r win.Rect, off int) (honey int64, covered bool) {
+	x := max(0, r.W/2-320)
+	y := r.Y + max(0, off) + 25
+	if !win.Shows(hwnd, [2]int{r.X + x + 10, y}, [2]int{r.X + x + 160, y}, [2]int{r.X + x + 310, y}) {
+		return 0, true
+	}
+	img := win.CaptureGame(r, x, max(0, off), 320, 50)
+	if h := ocr.Number(vision.Ink(img, vision.HoneyText), 3); h > 0 {
+		return h, false
+	}
+	return ocr.Number(win.CaptureGame(r, x, 0, 320, 70), 3), false
+}
+
 func (e *Engine) noteCovered() {
 	e.offMu.Lock()
 	due := time.Since(e.coveredAt) > 5*time.Minute
@@ -373,8 +351,6 @@ func (e *Engine) noteCovered() {
 	}
 }
 
-// uiOffset is topOffset, remembered for 30 seconds (it only changes if the window does), so the
-// honey reader every few seconds doesn't search for it each time.
 func (e *Engine) uiOffset() int {
 	e.offMu.Lock()
 	defer e.offMu.Unlock()
@@ -385,23 +361,28 @@ func (e *Engine) uiOffset() int {
 	return e.offVal
 }
 
-// topOffset is where Roblox's UI starts below its top bar (Natro's GetYOffset), found from the
-// "Pollen" label on the honey/pollen bar. Natro's picture is tried first, then the label's shape.
 func topOffset(r win.Rect) int {
-	w := r.W
 	for i := 0; i < 20; i++ {
-		img := win.CaptureGame(r, w/2, 0, 60, 100)
-		if p, ok := vision.Find(img, vision.MustLoad("toppollen"), image.Rectangle{}, 20); ok {
-			if !vision.Has(img, vision.MustLoad("toppollenfill"), image.Rect(p.X, p.Y, p.X+41, p.Y+10), 20) {
-				return p.Y - 14
-			}
-		}
-		if p, _, ok := vision.FindShape(win.CaptureGame(r, w/2-60, 0, 260, 160), vision.LoadShape("pollenlabel", vision.DarkText), 0.85); ok {
-			return p.Y - 11
+		if off, ok := pollenLabel(r); ok {
+			return off
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	return 0
+}
+
+func pollenLabel(r win.Rect) (off int, ok bool) {
+	w := r.W
+	img := win.CaptureGame(r, w/2, 0, 60, 100)
+	if p, ok := vision.Find(img, vision.MustLoad("toppollen"), image.Rectangle{}, 20); ok {
+		if !vision.Has(img, vision.MustLoad("toppollenfill"), image.Rect(p.X, p.Y, p.X+41, p.Y+10), 20) {
+			return p.Y - 14, true
+		}
+	}
+	if p, _, ok := vision.FindShape(win.CaptureGame(r, w/2-60, 0, 260, 160), vision.LoadShape("pollenlabel", vision.DarkText), 0.85); ok {
+		return p.Y - 11, true
+	}
+	return 0, false
 }
 
 func (e *Engine) run(ctx context.Context) {
@@ -417,11 +398,11 @@ func (e *Engine) run(ctx context.Context) {
 			e.status("End", "Macro", fmt.Sprintf("Ran for %s", clock(time.Since(e.startedAt))), nil, false)
 		}
 		defer e.hookEnd()
-		if win.IsWindow(e.Hwnd) { // the dashboard keeps the honey you had when the macro stopped
+		if win.IsWindow(e.Hwnd) {
 			e.noteHoney(e.ReadHoney())
 		}
 		e.mu.Lock()
-		if e.ctx == ctx && !e.state.Idle() { // a newer run owns the state otherwise
+		if e.ctx == ctx && !e.state.Idle() {
 			if failed != "" && e.state != Stopping {
 				e.lastErr = failed
 				e.setState(Error)
@@ -443,14 +424,22 @@ func (e *Engine) run(ctx context.Context) {
 		return
 	}
 	e.Log("info", fmt.Sprintf("Found Roblox (%dx%d)", e.Rect.W, e.Rect.H))
-	e.startedAt = time.Now()
+	e.startedAt, e.honeyStart = time.Now(), 0
 	e.mu.Lock()
 	if e.ctx == ctx && e.state == Starting {
 		e.setState(Running)
 	}
 	e.mu.Unlock()
-	time.Sleep(300 * time.Millisecond) // let Roblox come to the front before the first reading
-	e.honeyStart = e.noteHoney(e.ReadHoney())
+	time.Sleep(300 * time.Millisecond)
+	began := time.Now().UnixMilli()
+	for i := 0; i < 6 && ctx.Err() == nil; i++ {
+		e.noteHoney(e.ReadHoney())
+		if h := e.honey.info(); h.At >= began {
+			e.honeyStart = h.Total
+			break
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
 	msg := ""
 	if e.honeyStart > 0 {
 		msg = "Honey: " + Commas(e.honeyStart)
@@ -463,7 +452,6 @@ func (e *Engine) run(ctx context.Context) {
 	}
 }
 
-// routine runs the gather loop, with honey reports to Discord on a timer alongside it.
 func (e *Engine) routine(ctx context.Context, cfg config.Config) error {
 	rctx, stopReports := context.WithCancel(ctx)
 	defer stopReports()
@@ -475,7 +463,6 @@ func (e *Engine) routine(ctx context.Context, cfg config.Config) error {
 		e.questVisit = map[quests.Giver]time.Time{}
 	}
 	for {
-		// a watchdog restarts the loop (which starts with a reset) if honey and pollen stop changing
 		cctx, cancel := context.WithCancel(ctx)
 		var stuck atomic.Bool
 		go Safe(e.Log, "stuck check", func() { e.watchdog(cctx, cancel, &stuck) })
@@ -492,7 +479,6 @@ func (e *Engine) routine(ctx context.Context, cfg config.Config) error {
 	}
 }
 
-// honeyReports reads honey every few minutes, updates the dashboard and posts to the webhook.
 func (e *Engine) honeyReports(ctx context.Context, cfg config.Config) {
 	every := time.Duration(max(1, cfg.Webhook.EveryMin)) * time.Minute
 	t := time.NewTicker(every)
@@ -524,7 +510,6 @@ func hookTarget(cfg config.Config) webhook.Target {
 	return webhook.Target{URL: u, Name: n, Avatar: a}
 }
 
-// Commas formats 1234567 as "1,234,567".
 func Commas(n int64) string {
 	s := fmt.Sprint(n)
 	out := make([]byte, 0, len(s)+len(s)/3)
@@ -537,8 +522,6 @@ func Commas(n int64) string {
 	return string(out)
 }
 
-// Safe runs f and turns a panic into a logged error, so one bad screenshot or reading can't
-// take the whole app down.
 func Safe(log func(kind, text string), what string, f func()) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -548,9 +531,6 @@ func Safe(log func(kind, text string), what string, f func()) {
 	f()
 }
 
-// honeyLive keeps the dashboard's honey and honey per second current while the macro runs: a
-// reading every 3 seconds, none while paused. It belongs to the run, so there's only ever one,
-// and it ends the moment the macro stops.
 func (e *Engine) honeyLive(ctx context.Context) {
 	t := time.NewTicker(honeyEvery)
 	defer t.Stop()
@@ -567,10 +547,46 @@ func (e *Engine) honeyLive(ctx context.Context) {
 	}
 }
 
+func (e *Engine) WatchHoney(ctx context.Context) {
+	t := time.NewTicker(honeyEvery)
+	defer t.Stop()
+	var hwnd uintptr
+	for {
+		if st := e.State(); st == Paused {
+			if win.IsWindow(e.Hwnd) {
+				e.noteHoney(e.ReadHoney())
+			}
+		} else if st.Idle() {
+			if !win.IsWindow(hwnd) {
+				hwnd = win.FindRoblox()
+			}
+			if h := idleHoney(hwnd); h > 0 && e.State().Idle() && e.honey.noteIdle(h, time.Now()) {
+				e.OnHoney(e.honey.info())
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func idleHoney(hwnd uintptr) int64 {
+	r := win.ClientRect(hwnd)
+	if hwnd == 0 || r.W < 500 || r.H < 200 || !win.Shows(hwnd, [2]int{r.X + r.W/2 - 200, r.Y + 40}, [2]int{r.X + r.W/2 + 20, r.Y + 40}) {
+		return 0
+	}
+	off, ok := pollenLabel(r)
+	if !ok {
+		return 0
+	}
+	h, _ := readHoney(hwnd, r, off)
+	return h
+}
+
 const honeyEvery = 3 * time.Second
 
-// noteHoney records a honey reading and updates the dashboard when it changes. It returns the
-// honey on record (0 if none yet).
 func (e *Engine) noteHoney(h int64) int64 {
 	if e.honey.note(h, time.Now()) {
 		e.OnHoney(e.honey.info())
@@ -578,24 +594,20 @@ func (e *Engine) noteHoney(h int64) int64 {
 	return e.honey.info().Total
 }
 
-// Honey is the current honey record.
 func (e *Engine) Honey() HoneyInfo { return e.honey.info() }
 
-// RestoreHoney puts back the honey saved when Lune last closed.
 func (e *Engine) RestoreHoney(i HoneyInfo) { e.honey.restore(i) }
 
-// RefreshHoney reads the honey counter once while the macro is stopped (the dashboard's refresh
-// button). It doesn't bring Roblox to the front.
 func (e *Engine) RefreshHoney() (HoneyInfo, bool) {
 	if !e.State().Idle() {
-		return e.honey.info(), true // the live reader is already on it
+		return e.honey.info(), true
 	}
 	h := win.FindRoblox()
 	if h == 0 {
 		return e.honey.info(), false
 	}
 	e.Hwnd, e.Rect = h, win.ClientRect(h)
-	ok := e.honey.note(e.ReadHoney(), time.Now())
+	ok := e.honey.noteIdle(e.ReadHoney(), time.Now())
 	i := e.honey.info()
 	e.OnHoney(i)
 	return i, ok || i.Total > 0

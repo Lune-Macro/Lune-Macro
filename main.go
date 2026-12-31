@@ -19,10 +19,9 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 )
 
-// Rebrand: change these (plus frontend/icon.png and build/icon.ico).
 const (
 	AppName = "Lune"
-	Version = "0.18.0"
+	Version = "0.19.2"
 )
 
 //go:embed all:frontend
@@ -37,7 +36,7 @@ func main() {
 		}
 	}()
 	app := NewApp()
-	w, h := config.WinSize(app.cfg) // fixed-size floating window, like Natro (no maximize, no drag-resize)
+	w, h := config.WinSize(app.cfg)
 	err := wails.Run(&options.App{
 		Title:            AppName,
 		Width:            w,

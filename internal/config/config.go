@@ -1,4 +1,3 @@
-// Package config holds Lune's settings, saved as JSON in %APPDATA%\Lune\config.json.
 package config
 
 import (
@@ -18,55 +17,48 @@ var Fields = []string{"Sunflower", "Dandelion", "Mushroom", "Blue Flower", "Clov
 
 type Slot struct {
 	Field    string `json:"field"`
-	Mode     string `json:"mode"`    // pattern (AI token gathering isn't built yet)
-	Pattern  string `json:"pattern"` // a Natro pattern name, or "default" for the field's usual one
-	Size     string `json:"size"`    // XS S M L XL, or "default"
+	Mode     string `json:"mode"`
+	Pattern  string `json:"pattern"`
+	Size     string `json:"size"`
 	Minutes  int    `json:"minutes"`
 	Backpack int    `json:"backpack"`
 
-	// Per-slot overrides of the field's usual setup. "default" (or 0) uses Natro's field default.
-	Reps          int    `json:"reps"`           // pattern repetitions (width), 1-9
-	Camera        string `json:"camera"`         // default | none | left | right
-	Turns         int    `json:"turns"`          // camera turns (45° each), 1-4
-	Sprinkler     string `json:"sprinkler"`      // default, or a spot like "upper left"
-	SprinklerDist int    `json:"sprinkler_dist"` // 1-10
-	InvertFB      string `json:"invert_fb"`      // default | on | off
-	InvertLR      string `json:"invert_lr"`      // default | on | off
-	Return        string `json:"return"`         // default (use the gather setting) | walk | reset
-	ShiftLock     string `json:"shift_lock"`     // default | on | off: gather with Roblox's Shift Lock on
-	DigiStops     bool   `json:"digi_stops"`     // patterns that support it (Kettle) pause over Digital Bee tokens
-	FieldDrift    bool   `json:"field_drift"`    // walk back to the Supreme Saturator after each pattern loop
+	Reps          int    `json:"reps"`
+	Camera        string `json:"camera"`
+	Turns         int    `json:"turns"`
+	Sprinkler     string `json:"sprinkler"`
+	SprinklerDist int    `json:"sprinkler_dist"`
+	InvertFB      string `json:"invert_fb"`
+	InvertLR      string `json:"invert_lr"`
+	Return        string `json:"return"`
+	ShiftLock     string `json:"shift_lock"`
+	DigiStops     bool   `json:"digi_stops"`
+	FieldDrift    bool   `json:"field_drift"`
 }
 
-// PatternExists says whether a gather pattern name is known. The patterns package replaces it so
-// custom patterns count too.
 var PatternExists = func(name string) bool {
 	return slices.ContainsFunc(natro.Patterns(), func(p string) bool { return strings.EqualFold(p, name) })
 }
 
-// SprinklerSpots are the sprinkler placements ("default" means the field's usual one).
 var SprinklerSpots = []string{"default", "center", "upper", "lower", "left", "right", "upper left", "upper right", "lower left", "lower right"}
 
-// PatternSizes are the pattern size options and their scale (Natro's).
 var PatternSizes = map[string]float64{"XS": 0.25, "S": 0.5, "M": 1, "L": 1.5, "XL": 2}
 
-// WebhookTarget returns where and as whom to post Discord messages.
 func (c Config) WebhookTarget() (url, name, avatar string) {
 	return c.Webhook.URL, c.Webhook.Name, c.Webhook.Avatar
 }
 
-// SprinklerTypes are the sprinklers Lune knows how to place.
 var SprinklerTypes = []string{"none", "basic", "silver", "golden", "diamond", "supreme"}
 
 type Config struct {
 	Version int `json:"version"`
 	Gather  struct {
 		Slots         []Slot `json:"slots"`
-		Return        string `json:"return"`         // walk | reset
-		Sprinkler     string `json:"sprinkler"`      // "default" (the field's usual spot) or center, upper left...
-		SprinklerType string `json:"sprinkler_type"` // see SprinklerTypes
-		Travel        string `json:"travel"`         // walk | cannon
-		HiveBees      int    `json:"hive_bees"`      // under 25 bees, paths that need a glider walk instead
+		Return        string `json:"return"`
+		Sprinkler     string `json:"sprinkler"`
+		SprinklerType string `json:"sprinkler_type"`
+		Travel        string `json:"travel"`
+		HiveBees      int    `json:"hive_bees"`
 	} `json:"gather"`
 	Quests struct {
 		Spirit bool   `json:"spirit"`
@@ -101,29 +93,32 @@ type Config struct {
 		Screenshots bool   `json:"screenshots"`
 		PingUser    string `json:"ping_user"`
 		QuestPings  bool   `json:"quest_pings"`
-		Name        string `json:"name"`   // posts as this name; empty = the webhook's own name
-		Avatar      string `json:"avatar"` // image URL; empty = the webhook's own picture
+		Name        string `json:"name"`
+		Avatar      string `json:"avatar"`
 	} `json:"webhook"`
-	Bot struct { // a Discord bot to control Lune from Discord
+	Bot struct {
 		Enabled bool   `json:"enabled"`
-		Token   string `json:"token"` // the bot's token, from the Discord Developer Portal
-		Users   string `json:"users"` // Discord user IDs allowed to use it, comma separated
+		Token   string `json:"token"`
+		Users   string `json:"users"`
 	} `json:"bot"`
+	Phone struct {
+		Enabled bool `json:"enabled"`
+	} `json:"phone"`
 	Settings struct {
 		HiveSlot   int     `json:"hive_slot"`
-		MoveSpeed  float64 `json:"move_speed"` // exact in-game movement speed, e.g. 33.35
-		HasteComp  bool    `json:"haste_comp"` // time walks from the buffs on screen (haste, coconut haste...)
+		MoveSpeed  float64 `json:"move_speed"`
+		HasteComp  bool    `json:"haste_comp"`
 		KeyDelayMs int     `json:"key_delay_ms"`
 		Accent     string  `json:"accent"`
-		UIScale    int     `json:"ui_scale"`    // interface size in percent (90-175)
-		HiveOrient string  `json:"hive_orient"` // vertical (upright, like the game) | horizontal
-		LastTab    string  `json:"last_tab"`    // reopen where you left off, e.g. "hive/builder"
-		LogLimit   int     `json:"log_limit"`   // lines kept in the in-app log
-		AutoBackup bool    `json:"auto_backup"` // daily backup of settings, hives, gear, themes
-		Profile    string  `json:"profile"`     // name of the macro profile last loaded
-		ReopenLast bool    `json:"reopen_last"` // start on the last page
-		WinSize    string  `json:"window_size"` // compact | small | medium | large: the window has a fixed size, like Natro
-		OnTop      bool    `json:"stay_on_top"` // float above Roblox and other windows
+		UIScale    int     `json:"ui_scale"`
+		HiveOrient string  `json:"hive_orient"`
+		LastTab    string  `json:"last_tab"`
+		LogLimit   int     `json:"log_limit"`
+		AutoBackup bool    `json:"auto_backup"`
+		Profile    string  `json:"profile"`
+		ReopenLast bool    `json:"reopen_last"`
+		WinSize    string  `json:"window_size"`
+		OnTop      bool    `json:"stay_on_top"`
 	} `json:"settings"`
 	Hotkeys struct {
 		Start string `json:"start"`
@@ -135,14 +130,11 @@ type Config struct {
 		Max        bool
 		Saved      bool
 	} `json:"window"`
-	// Theme is the active look (colors, fonts, roundness...). The interface owns its shape.
 	Theme map[string]any `json:"theme,omitempty"`
 }
 
-// WinSizes are the fixed window sizes (width, height) Lune can use.
 var WinSizes = map[string][2]int{"compact": {880, 560}, "small": {1000, 620}, "medium": {1180, 720}, "large": {1360, 840}}
 
-// WinSize returns the window size for the config's setting.
 func WinSize(c Config) (int, int) {
 	s, ok := WinSizes[c.Settings.WinSize]
 	if !ok {
@@ -185,14 +177,12 @@ func Dir() string {
 
 func path() string { return filepath.Join(Dir(), "config.json") }
 
-// Load reads saved settings over the defaults, so new settings get default values after updates.
-// A damaged config file is kept as config.corrupt-<time>.json (never overwritten) and a warning is returned.
 func Load() (Config, string) {
 	mu.Lock()
 	defer mu.Unlock()
 	c, warn := Defaults(), ""
 	data, err := os.ReadFile(path())
-	if err != nil { // carry settings over from the Python (Arc) builds
+	if err != nil {
 		data, err = os.ReadFile(filepath.Join(filepath.Dir(Dir()), "Arc", "config.json"))
 	}
 	if err == nil {
@@ -206,17 +196,16 @@ func Load() (Config, string) {
 	return Sanitize(c), warn
 }
 
-// Sanitize keeps every value in a usable range (used after loading, importing and restoring).
 func Sanitize(c Config) Config {
 	d := Defaults()
-	if strings.EqualFold(c.Settings.Accent, "#86E36A") || c.Settings.Accent == "" { // old Arc green -> Lune orange
+	if strings.EqualFold(c.Settings.Accent, "#86E36A") || c.Settings.Accent == "" {
 		c.Settings.Accent = "#F7A52F"
 	}
 	if c.Settings.UIScale == 0 {
 		c.Settings.UIScale = 100
 	}
 	c.Settings.UIScale = min(max(c.Settings.UIScale, 90), 175)
-	if c.Settings.HiveOrient != "horizontal" { // "auto" used to turn it sideways in small windows
+	if c.Settings.HiveOrient != "horizontal" {
 		c.Settings.HiveOrient = "vertical"
 	}
 	if c.Settings.LogLimit == 0 {
@@ -314,7 +303,6 @@ func Sanitize(c Config) Config {
 	return c
 }
 
-// ValidHotkey accepts F1-F12.
 func ValidHotkey(k string) bool {
 	if len(k) < 2 || k[0] != 'F' {
 		return false

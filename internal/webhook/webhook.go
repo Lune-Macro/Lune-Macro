@@ -1,10 +1,3 @@
-// Package webhook posts Lune's status to a Discord webhook, in the style of Natro Macro's status
-// messages: "[HH:MM:SS] State: objective" in an embed coloured by the kind of state, optionally
-// with an image (the in-game Honey/Pollen bars, or a screenshot). One "live" message can be kept
-// and edited in place, like Natro's "Current Honey/Pollen".
-//
-// Everything goes through one queue, so messages arrive in the order they happened and the macro
-// never waits on Discord.
 package webhook
 
 import (
@@ -20,32 +13,28 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-// Target is where and as whom to post. Empty Name/Avatar keep the webhook's own name and
-// picture from Discord's channel settings.
 type Target struct {
 	URL, Name, Avatar string
 }
 
-// Colours, from Natro's Status.ahk.
 const (
-	Red       = 15085139 // errors
-	Purple    = 7036559  // bosses / attacking
-	Blue      = 48355    // planters
-	Yellow    = 14408468 // alerts, warnings
-	LightGrn  = 9755247  // gathering
-	Brown     = 8871681  // converting
-	Green     = 48128    // success
-	Orange    = 16366336 // quests
-	White     = 15658739 // startup / utility
-	Grey      = 3223350  // everything else (traveling, resetting)
+	Red       = 15085139
+	Purple    = 7036559
+	Blue      = 48355
+	Yellow    = 14408468
+	LightGrn  = 9755247
+	Brown     = 8871681
+	Green     = 48128
+	Orange    = 16366336
+	White     = 15658739
+	Grey      = 3223350
 	LuneAmber = 0xFEAB06
 )
 
-// ColorFor picks the embed colour for a state ("Gathering") and objective ("Pine Tree"), the way
-// Natro does.
 func ColorFor(state, objective string) int {
 	s, o := strings.ToLower(state), strings.ToLower(objective)
 	has := func(words ...string) bool {
@@ -79,19 +68,26 @@ func ColorFor(state, objective string) int {
 	return Grey
 }
 
-// Stamp puts Natro's "[HH:MM:SS] " in front of a line.
 func Stamp(t time.Time, text string) string { return t.Format("[15:04:05] ") + text }
 
-// Message is one embed.
 type Message struct {
-	Text  string      // the whole description, already stamped
-	Color int         // embed colour
-	Image image.Image // optional
-	File  string      // attachment name, e.g. "honey.png"
-	Ping  string      // Discord user ID to ping, optional
+	Text  string
+	Color int
+	Image image.Image
+	File  string
+	Ping  string
+
+	Important bool
 }
 
-// Payload builds the JSON body (exported for tests).
+var Mirror atomic.Pointer[func(m Message, live bool)]
+
+func mirror(m Message, live bool) {
+	if f := Mirror.Load(); f != nil {
+		(*f)(m, live)
+	}
+}
+
 func Payload(t Target, m Message) map[string]any {
 	text := m.Text
 	if r := []rune(text); len(r) > 4000 {
@@ -102,7 +98,7 @@ func Payload(t Target, m Message) map[string]any {
 		embed["image"] = map[string]string{"url": "attachment://" + fileName(m)}
 	}
 	payload := map[string]any{"embeds": []any{embed}, "attachments": []any{}}
-	if name := []rune(strings.TrimSpace(t.Name)); len(name) > 0 { // Discord allows up to 80 characters
+	if name := []rune(strings.TrimSpace(t.Name)); len(name) > 0 {
 		payload["username"] = string(name[:min(len(name), 80)])
 	}
 	if av := strings.TrimSpace(t.Avatar); strings.HasPrefix(av, "https://") {
@@ -121,13 +117,11 @@ func fileName(m Message) string {
 	return "screenshot.png"
 }
 
-// ---------- the queue ----------
-
 type job struct {
 	t       Target
 	m       Message
-	live    bool // edit the live message (or create it)
-	endLive bool // forget the live message (in order with the rest)
+	live    bool
+	endLive bool
 }
 
 var (
@@ -135,8 +129,8 @@ var (
 	queue   chan job
 	client  = &http.Client{Timeout: 15 * time.Second}
 	liveMu  sync.Mutex
-	liveID  string // id of the live message, "" = post a new one next time
-	liveURL string // which webhook it belongs to
+	liveID  string
+	liveURL string
 )
 
 func start() {
@@ -166,20 +160,16 @@ func enqueue(j job) {
 	qOnce.Do(start)
 	select {
 	case queue <- j:
-	default: // Discord is far behind; drop rather than pile up
+	default:
 	}
 }
 
-// Post sends a message (in order, in the background).
-func Post(t Target, m Message) { enqueue(job{t: t, m: m}) }
+func Post(t Target, m Message) { mirror(m, false); enqueue(job{t: t, m: m}) }
 
-// Live posts the live message the first time, then edits that same message.
-func Live(t Target, m Message) { enqueue(job{t: t, m: m, live: true}) }
+func Live(t Target, m Message) { mirror(m, true); enqueue(job{t: t, m: m, live: true}) }
 
-// EndLive stops editing the current live message; the next Live call posts a new one.
 func EndLive() { enqueue(job{endLive: true}) }
 
-// Send keeps the old call shape (title + text) for simple messages such as the test message.
 func Send(t Target, title, text, kind string, img image.Image, ping string) {
 	c := map[string]int{"error": Red, "warn": Yellow, "done": Green}[kind]
 	if c == 0 {
@@ -188,9 +178,6 @@ func Send(t Target, title, text, kind string, img image.Image, ping string) {
 	Post(t, Message{Text: Stamp(time.Now(), title+": "+text), Color: c, Image: img, Ping: ping})
 }
 
-// ---------- HTTP ----------
-
-// body builds a JSON or multipart (with the image) request body.
 func body(t Target, m Message) (io.Reader, string) {
 	payload := Payload(t, m)
 	if m.Image == nil {
@@ -210,8 +197,6 @@ func body(t Target, m Message) (io.Reader, string) {
 	return &buf, mw.FormDataContentType()
 }
 
-// endpoint adds a path and query to the webhook URL, keeping any query it already has
-// (?thread_id=... for posting into a thread).
 func endpoint(base, path string, q map[string]string) string {
 	u, err := url.Parse(base)
 	if err != nil {
@@ -226,7 +211,6 @@ func endpoint(base, path string, q map[string]string) string {
 	return u.String()
 }
 
-// post sends a new message; with wait it returns the new message's id.
 func post(t Target, m Message, wait bool) (string, error) {
 	q := map[string]string{}
 	if wait {
@@ -269,7 +253,6 @@ func updateLive(t Target, m Message) error {
 				return nil
 			}
 		}
-		// deleted or not editable any more: post a new one
 	}
 	nid, err := post(t, m, true)
 	if err != nil {

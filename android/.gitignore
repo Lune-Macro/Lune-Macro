@@ -1,0 +1,4 @@
+build/
+res/mipmap-xxxhdpi/ic_fore.png
+*.keystore
+*password*

@@ -14,22 +14,17 @@ import (
 	"lune/internal/win"
 )
 
-// Discord status messages, the way Natro Macro posts them (Status.ahk): every step of the run as
-// "[HH:MM:SS] State: objective", coloured by kind, with the in-game Honey/Pollen bars attached to
-// gathering and converting messages, and one "Current Honey/Pollen" message kept up to date while
-// gathering or converting.
-
 type hookState struct {
 	mu        sync.Mutex
-	cfg       *config.Config // the run's settings; nil when not running
-	liveColor int            // colour of the live honey message; 0 = none
+	cfg       *config.Config
+	liveColor int
 	lastSent  map[string]time.Time
 }
 
 func (e *Engine) hookConf() (config.Config, bool) {
 	e.hook.mu.Lock()
 	defer e.hook.mu.Unlock()
-	if e.hook.cfg == nil || !strings.HasPrefix(e.hook.cfg.Webhook.URL, "https://") {
+	if e.hook.cfg == nil || (!strings.HasPrefix(e.hook.cfg.Webhook.URL, "https://") && webhook.Mirror.Load() == nil) {
 		return config.Config{}, false
 	}
 	return *e.hook.cfg, true
@@ -49,7 +44,6 @@ func (e *Engine) hookEnd() {
 	webhook.EndLive()
 }
 
-// status posts "State: objective" (and detail lines) to Discord. img may be nil.
 func (e *Engine) status(state, objective, detail string, img image.Image, ping bool) {
 	cfg, ok := e.hookConf()
 	if !ok {
@@ -60,7 +54,7 @@ func (e *Engine) status(state, objective, detail string, img image.Image, ping b
 		text += "\n" + detail
 	}
 	color := webhook.ColorFor(state, objective)
-	m := webhook.Message{Text: webhook.Stamp(time.Now(), text), Color: color}
+	m := webhook.Message{Text: webhook.Stamp(time.Now(), text), Color: color, Important: ping}
 	if img != nil && cfg.Webhook.Screenshots {
 		m.Image, m.File = img, "screenshot.png"
 	}
@@ -69,7 +63,6 @@ func (e *Engine) status(state, objective, detail string, img image.Image, ping b
 	}
 	webhook.Post(hookTarget(cfg), m)
 
-	// the live honey message: one per gathering / converting stretch (Natro's HoneyUpdate)
 	live := (state == "Gathering" && objective != "Ended") || (state == "Converting" && !strings.Contains(objective, "Emptied"))
 	e.hook.mu.Lock()
 	was := e.hook.liveColor
@@ -84,8 +77,6 @@ func (e *Engine) status(state, objective, detail string, img image.Image, ping b
 	}
 }
 
-// hookLog forwards Lune's warnings and errors to Discord while the macro runs. The same text
-// within 5 minutes is sent once.
 func (e *Engine) hookLog(kind, text string) {
 	if kind != "warn" && kind != "error" {
 		return
@@ -112,11 +103,8 @@ func (e *Engine) hookLog(kind, text string) {
 	e.status("Warning", text, "", nil, false)
 }
 
-// HookLog is called with every line Lune logs (the app passes them on).
 func (e *Engine) HookLog(kind, text string) { e.hookLog(kind, text) }
 
-// honeyImage crops the in-game Honey box and the Pollen (backpack) bar from the top of the screen
-// and stacks them, like Natro's CreateHoneyBitmap. nil if Roblox isn't showing them.
 func (e *Engine) honeyImage(honey, pollen bool) image.Image {
 	if !win.IsWindow(e.Hwnd) || e.Rect.W <= 500 {
 		return nil
@@ -124,7 +112,7 @@ func (e *Engine) honeyImage(honey, pollen bool) image.Image {
 	r, off := e.Rect, max(0, e.uiOffset())
 	mid, y := r.W/2, r.Y+off+18
 	if !win.Shows(e.Hwnd, [2]int{r.X + mid - 290, y}, [2]int{r.X + mid - 10, y}, [2]int{r.X + mid + 10, y}, [2]int{r.X + mid + 284, y}) {
-		return nil // covered (often by Lune itself): a crop would show the wrong window
+		return nil
 	}
 	h := 0
 	if honey {
@@ -148,8 +136,6 @@ func (e *Engine) honeyImage(honey, pollen bool) image.Image {
 	return out
 }
 
-// hookLive edits the "Current Honey/Pollen" message every few seconds while gathering or
-// converting (Natro refreshes it the same way).
 func (e *Engine) hookLive(done <-chan struct{}) {
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()

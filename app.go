@@ -14,6 +14,7 @@ import (
 	goruntime "runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -31,26 +32,26 @@ import (
 	"lune/internal/win"
 )
 
-// App is everything the interface can call (window.go.main.App.*).
 type App struct {
 	ctx     context.Context
 	mu      sync.Mutex
 	cfg     config.Config
 	eng     *engine.Engine
 	hk      *win.Hotkeys
-	hkMu    sync.Mutex // applyHotkeys runs from start-up and from every settings save
+	hkMu    sync.Mutex
 	pending [][3]string
 	ready   bool
 	hkKeys  [3]string
-	closing bool // set by WinClose after the interface has saved
+	closing bool
 	bot     botState
+	phone   phoneState
 }
 
 type Info struct {
 	Name    string           `json:"name"`
 	Version string           `json:"version"`
 	OCR     bool             `json:"ocr"`
-	Honey   engine.HoneyInfo `json:"honey"` // the last honey record (restored from honey.json)
+	Honey   engine.HoneyInfo `json:"honey"`
 }
 
 func NewApp() *App {
@@ -66,7 +67,8 @@ func NewApp() *App {
 	}
 	a.eng.OnHoney = func(h engine.HoneyInfo) {
 		a.emit("honey", h)
-		a.saveHoney(h, h.State == "stopped") // right away on a stop, every 15 s while tracking
+		was, _ := honeyState.Swap(h.State).(string)
+		a.saveHoney(h, h.State == "stopped" && was != "stopped")
 	}
 	a.eng.OnQuests = func(q []quests.Quest) { a.emit("quests", q) }
 	a.eng.OnField = func(f, why string) { a.noteBotField(f, why); a.emit("field", f, why) }
@@ -87,9 +89,10 @@ func (a *App) startup(ctx context.Context) {
 	}
 	go engine.Safe(a.Log, "the daily backup", a.autoBackup)
 	a.applyBot()
+	a.applyPhone()
+	go engine.Safe(a.Log, "the honey counter", func() { a.eng.WatchHoney(ctx) })
 }
 
-// saveWindow records size/position/maximized and writes the config.
 func (a *App) saveWindow() {
 	if a.ctx == nil {
 		return
@@ -111,7 +114,6 @@ func (a *App) saveWindow() {
 	_ = config.Save(c)
 }
 
-// beforeClose (Alt+F4, taskbar close): let the interface save pending edits, then remember the window.
 func (a *App) beforeClose(ctx context.Context) bool {
 	if !a.closing {
 		logFile("info", "Windows asked Lune to close (Alt+F4, the taskbar, or shutting down)")
@@ -125,12 +127,12 @@ func (a *App) beforeClose(ctx context.Context) bool {
 
 func (a *App) shutdown(context.Context) {
 	a.stopBot()
+	a.stopPhone()
 	a.eng.Stop()
 	a.saveHoney(a.eng.Honey(), true)
 	a.hk.Stop()
 }
 
-// applyHotkeys (re)registers Start/Pause/Stop when they change.
 func (a *App) applyHotkeys(c config.Config) {
 	a.hkMu.Lock()
 	defer a.hkMu.Unlock()
@@ -152,13 +154,12 @@ func (a *App) emit(name string, data ...any) {
 	}
 }
 
-// Log adds a line to the in-app log (queued until the interface is ready).
 func (a *App) Log(kind, text string) {
 	stamp := time.Now().Format("15:04:05")
 	logFile(kind, text)
 	a.noteBotLog(kind, stamp, text)
 	if a.eng != nil {
-		a.eng.HookLog(kind, text) // warnings and errors also go to Discord while the macro runs
+		a.eng.HookLog(kind, text)
 	}
 	a.mu.Lock()
 	if !a.ready {
@@ -169,8 +170,6 @@ func (a *App) Log(kind, text string) {
 	a.mu.Unlock()
 	a.emit("log", kind, stamp, text)
 }
-
-// ---- bound to the interface ----
 
 func (a *App) UIReady() Info {
 	a.mu.Lock()
@@ -188,12 +187,11 @@ func (a *App) UIReady() Info {
 func (a *App) GetConfig() config.Config { return a.config() }
 func (a *App) GetFields() []string      { return config.Fields }
 
-// GatherInfo lists the gather patterns and each field's usual setup (from Natro Macro).
 type GatherInfo struct {
-	Patterns []string                      `json:"patterns"` // built-in
-	Custom   []string                      `json:"custom"`   // the user's own, from the patterns folder
+	Patterns []string                      `json:"patterns"`
+	Custom   []string                      `json:"custom"`
 	Defaults map[string]natro.FieldDefault `json:"defaults"`
-	Digi     []string                      `json:"digi"` // patterns with a Digi stops option
+	Digi     []string                      `json:"digi"`
 }
 
 func (a *App) GetGatherInfo() GatherInfo {
@@ -219,12 +217,13 @@ func (a *App) GetGatherInfo() GatherInfo {
 func (a *App) SaveConfig(c config.Config) error {
 	c = config.Sanitize(c)
 	a.mu.Lock()
-	c.Window = a.cfg.Window // the window is tracked here, not by the interface
+	c.Window = a.cfg.Window
 	old := a.cfg.Settings
 	a.cfg = c
 	a.mu.Unlock()
 	a.applyHotkeys(c)
 	a.applyBot()
+	a.applyPhone()
 	if a.ctx != nil && old.WinSize != c.Settings.WinSize {
 		w, h := config.WinSize(c)
 		runtime.WindowSetSize(a.ctx, w, h)
@@ -235,7 +234,6 @@ func (a *App) SaveConfig(c config.Config) error {
 	return config.Save(c)
 }
 
-// SetAppIcon switches the window/taskbar icon to a theme logo (frontend/logos/<id>.png).
 func (a *App) SetAppIcon(id string) error {
 	for _, r := range id {
 		if (r < 'a' || r > 'z') && r != '-' {
@@ -250,22 +248,16 @@ func (a *App) SetAppIcon(id string) error {
 	return win.SetWindowIconPNG(hwnd, png)
 }
 
-// ---- Kill / Collect planners (manual data) ----
-
 func (a *App) tracker() tracker.Store {
 	return tracker.Store{Dir: filepath.Join(config.Dir(), "tracker")}
 }
 func (a *App) DataLoad(name string) (string, error) { return a.tracker().Load(name) }
 func (a *App) DataSave(name, data string) error     { return a.tracker().Save(name, data) }
 
-// GetDefaults is used by "Reset" buttons.
 func (a *App) GetDefaults() config.Config { return config.Defaults() }
 
 func (a *App) ReloadApp() { runtime.WindowReloadApp(a.ctx) }
 
-// ---- files (export / import) ----
-
-// SaveTextFile asks where to save and writes text there. Returns the path, or "" if cancelled.
 func (a *App) SaveTextFile(name, content, filterName, pattern string) (string, error) {
 	p, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{DefaultFilename: name, Filters: []runtime.FileFilter{{DisplayName: filterName, Pattern: pattern}}})
 	if err != nil || p == "" {
@@ -274,7 +266,6 @@ func (a *App) SaveTextFile(name, content, filterName, pattern string) (string, e
 	return p, os.WriteFile(p, []byte(content), 0o644)
 }
 
-// OpenTextFile asks for a file and returns its text ("" if cancelled).
 func (a *App) OpenTextFile(filterName, pattern string) (string, error) {
 	p, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Filters: []runtime.FileFilter{{DisplayName: filterName, Pattern: pattern}}})
 	if err != nil || p == "" {
@@ -291,7 +282,6 @@ func (a *App) OpenTextFile(filterName, pattern string) (string, error) {
 	return string(b), err
 }
 
-// PickImage returns an image file as a data URL (for theme backgrounds).
 func (a *App) PickImage() (string, error) {
 	p, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Filters: []runtime.FileFilter{{DisplayName: "Images", Pattern: "*.png;*.jpg;*.jpeg;*.webp"}}})
 	if err != nil || p == "" {
@@ -310,8 +300,6 @@ func (a *App) PickImage() (string, error) {
 	}
 	return "data:" + mime + ";base64," + encodeB64(b), nil
 }
-
-// ---- macro profiles & custom themes ----
 
 type DocsData struct {
 	List []docstore.Meta `json:"list"`
@@ -383,8 +371,6 @@ func (a *App) DocDelete(kind, id string) error {
 	return s.Delete(id)
 }
 
-// ---- data & backups ----
-
 func backupsDir() string { return filepath.Join(config.Dir(), "backups") }
 
 type DataInfo struct {
@@ -421,7 +407,6 @@ func (a *App) autoBackup() {
 	}
 }
 
-// BackupExport saves a backup zip wherever the user picks.
 func (a *App) BackupExport() (string, error) {
 	a.flushConfig()
 	p, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{DefaultFilename: backup.NewName("export"), Filters: []runtime.FileFilter{{DisplayName: "Lune backup", Pattern: "*.zip"}}})
@@ -431,8 +416,6 @@ func (a *App) BackupExport() (string, error) {
 	return p, backup.Create(config.Dir(), p)
 }
 
-// BackupRestore restores a backup from the backups folder (name) or a picked file (name == "").
-// A safety backup of the current data is made first. The interface reloads afterwards.
 func (a *App) BackupRestore(name string) (string, error) {
 	var p string
 	if name == "" {
@@ -473,7 +456,6 @@ func (a *App) OpenBackupsFolder() {
 	exec.Command("explorer", backupsDir()).Start()
 }
 
-// ResetAll restores default settings (hives, gear, profiles and themes are kept). A backup is made first.
 func (a *App) ResetAll() (config.Config, error) {
 	a.flushConfig()
 	_ = backup.Create(config.Dir(), filepath.Join(backupsDir(), backup.NewName("before-reset")))
@@ -492,7 +474,6 @@ func (a *App) Stop()  { a.eng.Stop() }
 
 func (a *App) WinMinimize() { runtime.WindowMinimise(a.ctx) }
 
-// WinClose is called by the interface after it has saved everything.
 func (a *App) WinClose() {
 	logFile("info", "Closed with the close button")
 	a.eng.Stop()
@@ -554,10 +535,8 @@ func (a *App) ToolScreenshot() {
 	a.Log("info", "Saved screenshot to "+path)
 }
 
-// ToolCheckView runs every screen check the macro uses and logs what it finds.
 func (a *App) ToolCheckView() { a.eng.Diagnose() }
 
-// CopySlotSettings puts a gather slot's settings on the clipboard as a Natro-style settings string.
 func (a *App) CopySlotSettings(i int) (string, error) {
 	c := a.config()
 	if i < 0 || i >= len(c.Gather.Slots) {
@@ -571,7 +550,6 @@ func (a *App) CopySlotSettings(i int) (string, error) {
 	return str, nil
 }
 
-// ClipboardText returns the clipboard's text (to prefill the paste box).
 func (a *App) ClipboardText() string {
 	t, _ := runtime.ClipboardGetText(a.ctx)
 	if len(t) > 4000 {
@@ -580,13 +558,11 @@ func (a *App) ClipboardText() string {
 	return t
 }
 
-// SlotPaste is the result of pasting settings into a slot.
 type SlotPaste struct {
 	Config config.Config `json:"config"`
 	Notes  []string      `json:"notes"`
 }
 
-// PasteSlotSettings applies a Natro-style settings string to a gather slot and saves.
 func (a *App) PasteSlotSettings(i int, str string) (SlotPaste, error) {
 	c := a.config()
 	if i < 0 || i >= len(c.Gather.Slots) {
@@ -606,15 +582,13 @@ func (a *App) PasteSlotSettings(i int, str string) (SlotPaste, error) {
 	return SlotPaste{Config: a.config(), Notes: notes}, nil
 }
 
-// PatternImport is the outcome of importing pattern files.
 type PatternImport struct {
 	Imported   []string `json:"imported"`
-	Duplicates []string `json:"duplicates"` // "file.ahk (same as Snake)"
-	Failed     []string `json:"failed"`     // "file.ahk: reason"
+	Duplicates []string `json:"duplicates"`
+	Failed     []string `json:"failed"`
 	Cancelled  bool     `json:"cancelled"`
 }
 
-// ImportPatterns asks for .ahk pattern files and adds the ones Lune doesn't already have.
 func (a *App) ImportPatterns() PatternImport {
 	files, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "Import gather patterns",
 		Filters: []runtime.FileFilter{{DisplayName: "Natro / Lune patterns (*.ahk)", Pattern: "*.ahk"}}})
@@ -640,21 +614,18 @@ func (a *App) ImportPatterns() PatternImport {
 	return res
 }
 
-// DeletePattern removes one of the user's own patterns. Slots using it go back to the field default.
 func (a *App) DeletePattern(name string) error {
 	if err := patterns.Delete(name); err != nil {
 		return err
 	}
-	return a.SaveConfig(a.config()) // Sanitize resets slots whose pattern no longer exists
+	return a.SaveConfig(a.config())
 }
 
-// OpenPatternsFolder opens the folder for custom patterns.
 func (a *App) OpenPatternsFolder() {
 	_ = os.MkdirAll(patterns.Dir(), 0o755)
 	exec.Command("explorer", patterns.Dir()).Start()
 }
 
-// GetQuests returns the quests Lune last read from the quest log.
 func (a *App) GetQuests() []quests.Quest {
 	q := a.eng.Quests()
 	if q == nil {
@@ -663,7 +634,6 @@ func (a *App) GetQuests() []quests.Quest {
 	return q
 }
 
-// ToolCheckQuests reads the quest log once and logs every goal (Tools → Check quests).
 func (a *App) ToolCheckQuests() {
 	if !a.eng.State().Idle() {
 		a.Log("warn", "Stop the macro first.")
@@ -672,7 +642,6 @@ func (a *App) ToolCheckQuests() {
 	go engine.Safe(a.Log, "Check quests", a.eng.CheckQuests)
 }
 
-// OpenDebugFolder opens the folder with troubleshooting screenshots.
 func (a *App) OpenDebugFolder() {
 	_ = os.MkdirAll(engine.DebugDir(), 0o755)
 	exec.Command("explorer", engine.DebugDir()).Start()
@@ -693,17 +662,14 @@ func encodeB64(b []byte) string { return base64Std.EncodeToString(b) }
 
 var base64Std = base64.StdEncoding
 
-// ---- honey record ----
-
 func honeyPath() string { return filepath.Join(config.Dir(), "honey.json") }
 
 var (
 	honeySaveMu sync.Mutex
 	honeySaved  time.Time
+	honeyState  atomic.Value
 )
 
-// saveHoney keeps the last honey record on disk: now, or at most every 15 seconds while it's
-// changing (so a crash loses little). A record without a good reading is never saved.
 func (a *App) saveHoney(h engine.HoneyInfo, now bool) {
 	honeySaveMu.Lock()
 	defer honeySaveMu.Unlock()
@@ -717,10 +683,8 @@ func (a *App) saveHoney(h engine.HoneyInfo, now bool) {
 	honeySaved = time.Now()
 }
 
-// GetHoney is the current honey record.
 func (a *App) GetHoney() engine.HoneyInfo { return a.eng.Honey() }
 
-// RefreshHoney reads the honey counter once while the macro is stopped (the refresh button).
 func (a *App) RefreshHoney() engine.HoneyInfo {
 	h, ok := a.eng.RefreshHoney()
 	if !ok {

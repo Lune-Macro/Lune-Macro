@@ -1,4 +1,3 @@
-// Lune main page logic: navigation, config binding, macro state, log, search. Talks to Go via window.go.main.App.
 const api = () => (window.go && window.go.main && window.go.main.App) || null;
 let cfg = null, fields = [], gatherInfo = { patterns: [], custom: [], defaults: {}, digi: [] }, saveTimer = null, started = false, curTab = "overview";
 const lastSub = {};
@@ -20,7 +19,6 @@ const IC = {
 };
 const svg = (k) => `<svg viewBox="0 0 24 24">${IC[k] || IC.grid}</svg>`;
 const TAB_TITLES = { overview: "Home", hive: "Hive & Gear", macro: "Macro", kill: "Kill", collect: "Collect", progress: "Progress", settings: "Settings" };
-// pages moved in v0.6.2: old "tab/sub" names (saved last page, links) map to where they live now
 const MOVED = { "gear/loadout": "hive/loadout", "gear/collection": "hive/collection", "gather/fields": "macro/gather", "gather/options": "macro/gather",
   "quests/bears": "macro/quests", "quests/order": "macro/quests", "bugs/bugs": "kill/mobs", "collect/collect": "collect/auto", "collect/shrine": "collect/auto", "macro/bugs": "kill/mobs", "macro/collect": "collect/auto",
   "settings/themes": "settings/appearance", "settings/hotkeys": "settings/general", "settings/about": "settings/data" };
@@ -34,7 +32,6 @@ const $id = (id) => document.getElementById(id);
 const escH = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const toast = (t, bad) => window.LuneUI && window.LuneUI.toast(t, bad);
 
-// ---------- log (kept in memory, capped, searchable) ----------
 const LOG = { lines: [], errors: 0 };
 const logMatch = (l) => {
   const lv = $id("log-lvl").value, q = $id("log-q").value.trim().toLowerCase();
@@ -63,12 +60,10 @@ function renderErrors() {
   el.hidden = !LOG.errors;
   if (LOG.errors) el.innerHTML = `<b>${LOG.errors} error${LOG.errors > 1 ? "s" : ""} this session.</b> Latest: ${escH(last ? last.text : "")} <a href="#" data-go="overview/log">Open log</a>`;
 }
-// Status icons, drawn in Lune's icon style (24 grid, 1.8 stroke); designed in Figma
-// ("Lune macro status icons"). Running reuses Lune's pulse icon.
 const STATE_IC = {
   running: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
   paused: '<circle cx="12" cy="12" r="8"/><path d="M10 9.5v5M14 9.5v5"/>',
-  stopped: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>', // shown as "Ready"
+  stopped: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>',
   starting: '<path d="M20 12a8 8 0 1 1-5.6-7.6"/>',
   stopping: '<circle cx="12" cy="12" r="8"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/>',
   error: '<path d="M12 4.5l8.5 15h-17z"/><path d="M12 10v4M12 17h.01"/>',
@@ -93,8 +88,6 @@ const app = {
   },
   state: "stopped",
   why: "",
-  // The engine's real state (engine.State): starting, running, paused, stopping, stopped, error.
-  // The status bar at the bottom shows it from here.
   setState(s, why) {
     const known = ["stopped", "starting", "running", "paused", "stopping", "error"];
     if (!known.includes(s)) s = "stopped";
@@ -120,7 +113,6 @@ const app = {
     stx.parentElement.title = tip;
     stx.parentElement.classList.toggle("err", s === "error");
     if (s === "error" && prevState !== "error") toast(app.why, true);
-    // one button per action: Start (F1) only starts, Pause (F2) pauses and resumes, Stop (F3) stops
     const idle = s === "stopped" || s === "error";
     $id("b-start").disabled = !idle;
     $id("b-start").querySelector("span").textContent = s === "error" ? "Start again" : "Start";
@@ -135,8 +127,6 @@ window.arc = app;
 let runMs = 0, runFrom = 0, tick = null;
 function fmt(ms) { const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60; return [h, m, x].map((v) => String(v).padStart(2, "0")).join(":"); }
 const short = (n) => window.LuneFmt.short(n);
-// The honey card shows the engine's one honey record (engine.HoneyInfo): every number is a reading
-// of the in-game counter. Stopped or paused, the last reading stays and the rate shows 0/s.
 let honeyRec = null, honeyFlash = null;
 function rateText(r) { return r > 0 ? (r < 10 ? (+r.toFixed(1)) : short(Math.round(r))) + "/s" : "0/s"; }
 function whenText(ms) {
@@ -149,11 +139,11 @@ function setHoney(h) {
   const prev = honeyRec;
   honeyRec = h;
   const el = $id("m-honey");
-  if (!el) return; // the dashboard no longer shows a honey card; the record is kept for other uses
+  if (!el) return;
   if (h.total > 0) {
     el.textContent = short(h.total);
     el.title = window.LuneFmt.full(h.total) + " honey";
-    if (prev && prev.total !== h.total) { // a subtle flash when a new reading changes it
+    if (prev && prev.total !== h.total) {
       el.classList.remove("hn-up"); void el.offsetWidth; el.classList.add("hn-up");
       clearTimeout(honeyFlash); honeyFlash = setTimeout(() => el.classList.remove("hn-up"), 900);
     }
@@ -182,14 +172,11 @@ function timer(s) {
   else { runMs = 0; runFrom = 0; clearInterval(tick); show(); }
 }
 
-// ---------- interface size ----------
-// The whole UI is zoomed as one unit (text, spacing, icons, hive). Layout heights that use 100vh are divided
-// by the zoom in CSS (--ui), and pages read --ui / body classes for width-based layout.
 const UI_SIZES = [90, 100, 110, 125, 140, 150, 175];
 function uiZoom() { return parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui")) || 1; }
 window.uiZoom = uiZoom;
 function applyScale(pct) {
-  pct = Math.min(175, Math.max(90, parseInt(pct, 10) || 100)); // below 90% text gets too small to read
+  pct = Math.min(175, Math.max(90, parseInt(pct, 10) || 100));
   document.documentElement.style.setProperty("--ui", pct / 100);
   const sel = $id("ui-scale");
   if (sel) sel.value = String(pct);
@@ -203,7 +190,6 @@ function stepScale(dir) {
   const next = dir === 0 ? 100 : UI_SIZES[Math.min(UI_SIZES.length - 1, Math.max(0, (i < 0 ? UI_SIZES.length - 1 : i) + dir))];
   if (cfg) { cfg.settings.ui_scale = applyScale(next); save(); } else applyScale(next);
 }
-// width classes in CSS px after zoom (media queries ignore CSS zoom, so this is done here)
 function layoutClasses() {
   const w = window.innerWidth / uiZoom();
   document.body.classList.toggle("w-narrow", w < 1080);
@@ -218,9 +204,8 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "0") { e.preventDefault(); stepScale(0); }
   else if (e.key.toLowerCase() === "k") { e.preventDefault(); openSearch(); }
 });
-window.addEventListener("wheel", (e) => { if (e.ctrlKey && !e.target.closest(".hv-comb")) e.preventDefault(); }, { passive: false }); // no accidental browser zoom
+window.addEventListener("wheel", (e) => { if (e.ctrlKey && !e.target.closest(".hv-comb")) e.preventDefault(); }, { passive: false });
 
-// ---------- config binding ----------
 function get(o, p) { return p.split(".").reduce((x, k) => (x == null ? x : x[k]), o); }
 function set(o, p, v) { const ks = p.split("."), last = ks.pop(); ks.reduce((x, k) => x[k], o)[last] = v; }
 async function saveNow() {
@@ -241,7 +226,7 @@ function bind(root) {
       let val = el.type === "checkbox" ? el.checked : el.value;
       if (el.dataset.type === "int") val = parseInt(val, 10) || 0;
       if (el.dataset.type === "num") val = parseFloat(val) || 0;
-      if (p.startsWith("hotkeys.")) { // keep the three hotkeys different
+      if (p.startsWith("hotkeys.")) {
         const other = Object.entries(cfg.hotkeys).find(([k, v]) => v === val && "hotkeys." + k !== p);
         if (other) { cfg.hotkeys[other[0]] = cfg.hotkeys[p.split(".")[1]]; toast(`Swapped with ${other[0]} (${val} was in use)`); }
       }
@@ -255,7 +240,6 @@ function bind(root) {
   });
   refreshBound(root);
 }
-// pushes cfg values into bound controls (after loading a profile, reset, import...)
 function refreshBound(root = document) {
   root.querySelectorAll("[data-path]").forEach((el) => {
     const v = get(cfg, el.dataset.path);
@@ -287,7 +271,7 @@ async function pasteSlot(i) {
   if (!a || !a.PasteSlotSettings) { toast("Pasting works in the Lune app", true); return; }
   await flushAll();
   let str = "";
-  try { str = (await a.ClipboardText()) || ""; } catch (e) { /* treated as empty */ }
+  try { str = (await a.ClipboardText()) || ""; } catch (e) {  }
   if (!str.includes("{")) { toast("Copy a settings string first, like {\"Name\":\"Pine Tree\",...}", true); return; }
   try {
     const r = await a.PasteSlotSettings(i, str);
@@ -367,7 +351,7 @@ function renderPatterns() {
 async function reloadPatterns() {
   const a = api();
   if (a && a.GetGatherInfo) gatherInfo = await a.GetGatherInfo();
-  if (a) cfg = await a.GetConfig(); // a removed pattern resets slots that used it
+  if (a) cfg = await a.GetConfig();
   renderSlots(); refreshBound($id("slots")); renderPatterns(); summary();
 }
 
@@ -415,7 +399,6 @@ function summary() {
   document.dispatchEvent(new CustomEvent("lune-config"));
 }
 
-// ---------- navigation ----------
 function showTab(tab, sub) {
   [tab, sub] = resolvePage(tab, sub);
   const pages = [...document.querySelectorAll(`.page[data-tab="${tab}"]`)];
@@ -436,7 +419,6 @@ function showTab(tab, sub) {
   window.dispatchEvent(new CustomEvent("lune-page", { detail: { tab, sub } }));
   if (cfg && cfg.settings.last_tab !== tab + "/" + sub) { cfg.settings.last_tab = tab + "/" + sub; save(); }
 }
-// external links open in the normal browser (inside the app window they would do nothing)
 document.addEventListener("click", (e) => {
   const l = e.target.closest('a[href^="http"]');
   if (!l) return;
@@ -451,7 +433,6 @@ document.addEventListener("click", (e) => {
   showTab(t, s);
 });
 
-// ---------- global search (Ctrl+K) ----------
 function searchIndex() {
   const out = [];
   document.querySelectorAll(".page").forEach((p) => {
@@ -495,7 +476,6 @@ function openSearch() {
   setTimeout(() => q.focus(), 30);
 }
 
-// ---------- saving everything before closing ----------
 async function flushAll() {
   const jobs = [saveNow()];
   if (window.LuneHive && window.LuneHive.flush) jobs.push(window.LuneHive.flush());
@@ -505,9 +485,9 @@ async function flushAll() {
 }
 window.LuneApp.flushAll = flushAll;
 
-function previewConfig() { // browser preview only (no Go backend); same shape as config.Defaults()
+function previewConfig() {
   const slot = { field: "None", mode: "pattern", pattern: "default", size: "default", minutes: 10, backpack: 95, reps: 0, camera: "default", turns: 0, sprinkler: "default", sprinkler_dist: 0, invert_fb: "default", invert_lr: "default", return: "default", shift_lock: "default", digi_stops: false, field_drift: false };
-  return { version: 1, gather: { slots: [{ ...slot, field: "Pine Tree" }, { ...slot }, { ...slot }], return: "walk", sprinkler: "default", sprinkler_type: "basic", travel: "walk", hive_bees: 50 }, quests: { spirit: false, polar: false, black: false, brown: false, riley: false, bucko: false, honey: false, order: "spirit_first" }, collect: { clock: true, wealth_shrine: false, dispensers: true, ant_pass: false, boosters: false, shrine_item: "Treat", shrine_amount: 15000 }, kill: { ladybugs: false, rhinos: false, spider: false, mantis: false, scorpions: false, werewolf: false }, webhook: { url: "", every_min: 5, screenshots: true, ping_user: "", quest_pings: true, name: "", avatar: "" }, settings: { hive_slot: 1, move_speed: 28, key_delay_ms: 20, accent: "#F7A52F", ui_scale: 100, hive_orient: "vertical", last_tab: "", log_limit: 1000, auto_backup: true, profile: "", reopen_last: true, window_size: "compact", stay_on_top: false }, hotkeys: { start: "F1", pause: "F2", stop: "F3" } };
+  return { version: 1, gather: { slots: [{ ...slot, field: "Pine Tree" }, { ...slot }, { ...slot }], return: "walk", sprinkler: "default", sprinkler_type: "basic", travel: "walk", hive_bees: 50 }, quests: { spirit: false, polar: false, black: false, brown: false, riley: false, bucko: false, honey: false, order: "spirit_first" }, collect: { clock: true, wealth_shrine: false, dispensers: true, ant_pass: false, boosters: false, shrine_item: "Treat", shrine_amount: 15000 }, kill: { ladybugs: false, rhinos: false, spider: false, mantis: false, scorpions: false, werewolf: false }, webhook: { url: "", every_min: 5, screenshots: true, ping_user: "", quest_pings: true, name: "", avatar: "" }, phone: { enabled: false }, settings: { hive_slot: 1, move_speed: 28, key_delay_ms: 20, accent: "#F7A52F", ui_scale: 100, hive_orient: "vertical", last_tab: "", log_limit: 1000, auto_backup: true, profile: "", reopen_last: true, window_size: "compact", stay_on_top: false }, hotkeys: { start: "F1", pause: "F2", stop: "F3" } };
 }
 window.LuneApp.previewConfig = previewConfig;
 
@@ -521,11 +501,11 @@ async function init() {
     if (a.GetGatherInfo) gatherInfo = await a.GetGatherInfo();
     const info = await a.UIReady();
     $id("ver").textContent = "v" + info.version;
-    if (info.honey) setHoney(info.honey); // the honey saved when Lune last closed
+    if (info.honey) setHoney(info.honey);
     if (window.LuneHome) await window.LuneHome.init();
     if (info.name) { document.title = info.name; document.querySelectorAll(".appname").forEach((e) => (e.textContent = info.name)); }
     if (!info.ocr) app.log("warn", new Date().toTimeString().slice(0, 8), "Windows OCR isn't available, so honey and quest reading are off.");
-  } else { // plain browser preview: empty defaults, nothing fake
+  } else {
     cfg = previewConfig();
     setTimeout(() => window.LuneHome && window.LuneHome.init(), 0);
     fields = ["Sunflower", "Dandelion", "Mushroom", "Blue Flower", "Clover", "Strawberry", "Spider", "Bamboo", "Pineapple", "Stump", "Cactus", "Pumpkin", "Pine Tree", "Rose", "Mountain Top", "Pepper", "Coconut"];
@@ -577,7 +557,7 @@ async function init() {
     const ok = await window.LuneUI.ask({ title: "Clear the log?", text: `Removes all ${LOG.lines.length} lines. Export first if you need them.`, ok: "Clear", danger: true });
     if (ok) { LOG.lines = []; LOG.errors = 0; renderLog(); renderErrors(); }
   };
-  const toolName = (t) => t.replace(/(^|_)([a-z])/g, (_, __, c) => c.toUpperCase()); // tool_read_honey -> ToolReadHoney
+  const toolName = (t) => t.replace(/(^|_)([a-z])/g, (_, __, c) => c.toUpperCase());
   document.querySelectorAll("[data-tool]").forEach((b) => (b.onclick = async () => {
     if (!api()) return toast("Tools work in the Lune app", true);
     b.disabled = true;
@@ -595,7 +575,6 @@ async function init() {
   window.__luneReady = true;
   window.dispatchEvent(new Event("lune-ready"));
 }
-// older configs only had an accent color
 function migrateAccent(c) {
   const t = window.LuneTheme.fromBuiltin("lune");
   const acc = window.LuneTheme.hex(c.settings && c.settings.accent);
@@ -603,7 +582,6 @@ function migrateAccent(c) {
   return t;
 }
 
-// Wails injects window.go / window.runtime before the page scripts finish; poll briefly, then fall back to preview mode
 (function waitForWails(tries) {
   if (api() && window.runtime) return init();
   if (tries <= 0) return init();

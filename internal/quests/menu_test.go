@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// Lines as OCR gives them from the pinned list in a player's screenshot (Dec 2026).
 var pinnedLines = []string{
 	"Polar Bear's Beesmas Feast ×",
 	"Collect 10,000,000 Pollen from the Pumpkin",
@@ -37,7 +36,6 @@ var pinnedLines = []string{
 	"180/500",
 }
 
-// The open Quest Menu: title, Always Pin, and goals that are done say Complete!
 var menuLines = []string{
 	"Quest Menu",
 	"Always Pin",
@@ -102,7 +100,6 @@ func TestParseMenuComplete(t *testing.T) {
 	}
 }
 
-// Menu headers with their tick box read as a stray letter or digit.
 func TestParseHeaderBoxes(t *testing.T) {
 	mq := ParseMenu([]string{"Brown Bear's Stockings v", "Collect 25 Bitterberries. 19/25", "Panda Bear's Snowbear 0",
 		"Defeat 5 Spiders. 3/5", "Tickle The Wind O", "Collect 150,000,000 Pollen from the Dandelion", "Field. 4,677,568/150,000,000"})
@@ -111,8 +108,6 @@ func TestParseHeaderBoxes(t *testing.T) {
 	}
 }
 
-// Goals that show no progress of their own must not be glued onto the next goal (Tickle The Wind,
-// read from the pinned list, came out as one goal holding all three and was left to the player).
 func TestParseMenuGoalsWithoutProgress(t *testing.T) {
 	got := MenuToQuests(ParseMenu([]string{
 		"Tickle The Wind",
@@ -145,7 +140,7 @@ func TestParseMenuOCRDigits(t *testing.T) {
 		"Collect Pollen from the Dandelion Field. l.OOO.OOO/l.OOO.OOO",
 	}))
 	q := got[Spirit]
-	if len(q.Goals) != 2 || q.Goals[0].State != Complete || q.Goals[1].State != Complete {
+	if len(q.Goals) != 2 || q.Goals[0].State != Incomplete || !q.Goals[0].Cut || q.Goals[1].State != Complete {
 		t.Fatalf("%+v", q.Goals)
 	}
 	if strings.Contains(q.Goals[0].Text, "71") {
@@ -156,7 +151,6 @@ func TestParseMenuOCRDigits(t *testing.T) {
 	}
 }
 
-// The real pinned list from the screen Lune saved (Tickle The Wind, OCR text as read).
 func TestParseMenuRealTickleTheWind(t *testing.T) {
 	got := MenuToQuests(ParseMenu([]string{
 		"Tickle The Wind",
@@ -182,5 +176,25 @@ func TestParseMenuRealTickleTheWind(t *testing.T) {
 	}
 	if f, _ := q.Field(50, "Sunflower"); f != "Mountain Top" {
 		t.Errorf("field: %q, want Mountain Top first", f)
+	}
+}
+
+func TestParseMenuCutTarget(t *testing.T) {
+	for _, first := range []string{"Collect 1,000,000,000 Pollen from the", "Collect 1,OOO,OOO,OOO Pollen from the", "oilect Pollen from the"} {
+		for _, tgt := range []string{"1,000,000.0..", "1,000,000,0", "1,000,000 0", "1,000,0000", "1,000,000", "1,000,000.C..",
+			"1,000,000.(", "1,000,000,00", "1.OOO.OOO", "1,000,000 0 .", "1,000,000...", "1,000,000,000"} {
+			for prog, want := range map[string]State{"867,175,136": Incomplete, "95.495.705": Incomplete, "1,000,000,000": Complete} {
+				q := MenuToQuests(ParseMenu([]string{"Tickle The Wind", first, "Mountain Top Field. " + prog + "/" + tgt,
+					"Collect 150,000,000 Pollen from the Dandelion", "Field. 34,918,950/150,000,000"}))[Spirit]
+				if len(q.Goals) != 2 || q.Goals[0].State != want {
+					t.Errorf("%q %s/%s: want %s, got %+v", first, prog, tgt, want, q.Goals)
+					continue
+				}
+				field := map[State]string{Incomplete: "Mountain Top", Complete: "Dandelion"}[want]
+				if f, _ := q.Field(50, "Sunflower"); f != field {
+					t.Errorf("%q %s/%s: field %q, want %q", first, prog, tgt, f, field)
+				}
+			}
+		}
 	}
 }

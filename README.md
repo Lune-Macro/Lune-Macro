@@ -24,14 +24,14 @@ Because of that, Lune is released under the **GNU General Public License v3.0** 
 - **Gathering (new, being tested):** resets to your hive, travels to up to 3 fields in turn with Natro's paths (walk or cannon), places your sprinkler, gathers with any of Natro's 12 patterns until the time or backpack limit, then walks back or resets and makes honey.
 - **Macro:** finds Roblox, reads honey with Windows' built-in OCR, and sends Discord webhook updates with screenshots. Start, pause and stop on global hotkeys.
 - **App:** 8 themes plus custom themes, macro profiles, backups, a floating fixed-size window and interface scaling.
-
+- **Phone:** pair [Relay](https://lune-macro.github.io/relay/), the Android app, with a QR code to see updates and start, pause or stop Lune. Messages are encrypted between your PC and your phone.
 - **Quests (new, being tested):** reads your quest log with Windows OCR for Spirit, Polar, Black, Brown, Riley, Bucko and Honey Bee, hands in and picks up quests, and gathers the fields they need. Kills, items and tokens are listed for you.
 
 **Being built:** AI token gathering, quest kills and items, auto-collect and mob hunting. Their settings are already in the app, and each page says it isn't active yet. Gathering doesn't yet detect haste buffs (walks are timed from your base move speed, like Natro's legacy mode), death, or the honey balloon.
 
 ## Download
 
-The newest build is on the [download page](https://lune-macro.github.io/download/).
+The newest build is on the [download page](https://lune-macro.github.io/download/). It's an early test build, a work in progress. Report problems in the [Discord](https://discord.gg/P6Z3xewhE6).
 
 ## Building from source
 
@@ -40,8 +40,6 @@ You need [Go 1.24+](https://go.dev/dl/). No C compiler or Wails CLI is needed.
 ```sh
 ./scripts/build.sh
 # or, on any OS:
-
-**Download:** [lune-macro.github.io/download](https://lune-macro.github.io/download/). The current build is an early test build, a work in progress. Report problems in the [Discord](https://discord.gg/P6Z3xewhE6).
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags desktop,production -trimpath -ldflags "-s -w -H windowsgui" -o build/Lune.exe .
 ```
 
@@ -64,6 +62,9 @@ The app runs on Windows 10/11 (64-bit) with the Microsoft Edge WebView2 runtime.
 | `internal/tracker` | Kill and Collect planner storage |
 | `internal/docstore`, `internal/backup` | Profiles, themes and backups |
 | `internal/webhook` | Discord webhook messages |
+| `internal/phone` | Pairing, encryption and the connection to the phone app |
+| `android/` | Relay, the Android app |
+| `relay/` | The Cloudflare Worker that passes encrypted messages between PC and phone |
 | `frontend/` | The interface (plain HTML, CSS and JavaScript, embedded into the exe) |
 | `frontend/data/bss.js` | Mobs, items and blender recipes used by the planners |
 | `build/` | App icons and the Windows manifest |
