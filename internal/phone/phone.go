@@ -349,7 +349,14 @@ func (h *Host) connect(ctx context.Context) error {
 	ch := h.ch
 	h.mu.Unlock()
 	d := websocket.Dialer{HandshakeTimeout: 15 * time.Second, Proxy: http.ProxyFromEnvironment}
-	c, resp, err := d.DialContext(ctx, strings.TrimRight(relay, "/")+"/r/"+ch.room+"?role=host", nil)
+	target, hdr := strings.TrimRight(relay, "/")+"/r/"+ch.room+"?role=host", http.Header{}
+	if h.macro != nil && h.macro.PhoneState().Kind == "natro" && strings.HasPrefix(relay, "wss://") {
+		if key := h.ownerKey(); key != "" {
+			target += "&kind=natro"
+			hdr.Set("Authorization", "Bearer "+key)
+		}
+	}
+	c, resp, err := d.DialContext(ctx, target, hdr)
 	if err != nil {
 		if resp != nil {
 			return fmt.Errorf("the relay said %s", resp.Status)
@@ -571,6 +578,14 @@ func (h *Host) forget(endpoint string) {
 	}
 	h.s.Subs = keep
 	_ = h.saveLocked()
+}
+
+func (h *Host) ownerKey() string {
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(h.path), "owner.key"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
 }
 
 func clip(s string, n int) string {

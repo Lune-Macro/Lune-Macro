@@ -5,6 +5,24 @@ const MAX_ITEMS = 200;
 const MAX_BYTES = 8_000_000;
 const MAX_PHONES = 10;
 const IDLE_MS = 7 * 24 * 3600 * 1000;
+const enc = new TextEncoder();
+
+async function hex(s) {
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function isOwner(req, env) {
+  const want = (env.OWNER_HASH || "").trim().toLowerCase();
+  const got = (req.headers.get("Authorization") || "").match(/^Bearer ([A-Za-z0-9_-]{32,128})$/)?.[1];
+  if (!/^[0-9a-f]{64}$/.test(want) || !got) return false;
+  const a = enc.encode(await hex(got)), b = enc.encode(want);
+  return a.length === b.length && crypto.subtle.timingSafeEqual(a, b);
+}
+
+function denied(req, room, reason) {
+  console.warn(JSON.stringify({ event: "natro_host_denied", reason, room: room.slice(0, 6), ip: req.headers.get("CF-Connecting-IP"), country: req.cf?.country, ua: (req.headers.get("User-Agent") || "").slice(0, 80), at: new Date().toISOString() }));
+  return new Response("Not found", { status: 404 });
+}
 
 export default {
   async fetch(req, env) {
@@ -14,7 +32,15 @@ export default {
     const role = url.searchParams.get("role");
     if (!m || (role !== "host" && role !== "phone")) return new Response("Not found", { status: 404 });
     if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
-    return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(req);
+    let kind = "lune";
+    if (role === "host" && url.searchParams.get("kind") === "natro") {
+      if (!(await isOwner(req, env))) return denied(req, m[1], req.headers.has("Authorization") ? "bad key" : "no key");
+      kind = "natro";
+    }
+    const fwd = new Request(req);
+    fwd.headers.delete("Authorization");
+    fwd.headers.set("X-Relay-Kind", kind);
+    return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(fwd);
   },
 };
 
@@ -39,10 +65,12 @@ export class Room extends DurableObject {
     if (role === "phone" && this.ctx.getWebSockets(quiet ? "quiet" : "phone").length >= MAX_PHONES) return new Response("Too many phones", { status: 429 });
     const { 0: client, 1: server } = new WebSocketPair();
     if (role === "host") for (const old of this.ctx.getWebSockets("host")) old.close(4001, "replaced");
-    this.ctx.acceptWebSocket(server, [quiet ? "quiet" : role]);
+    const kind = role === "host" && req.headers.get("X-Relay-Kind") === "natro" ? "natro" : "lune";
+    this.ctx.acceptWebSocket(server, role === "host" ? ["host", "kind:" + kind] : [quiet ? "quiet" : role]);
     await this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
     if (role === "host") {
-      this.toPhones({ k: "host", on: true });
+      this.sql.exec("INSERT INTO kv (k, v) VALUES ('kind', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", kind);
+      this.toPhones({ k: "host", on: true, kind });
       server.send(JSON.stringify({ k: "watch", n: this.ctx.getWebSockets("phone").length }));
     } else if (quiet) {
       server.send(JSON.stringify({ k: "sync", max: this.max() }));
@@ -50,7 +78,7 @@ export class Room extends DurableObject {
       if (after >= 0) for (const r of this.sql.exec("SELECT seq, s FROM feed WHERE seq > ? AND s IS NOT NULL ORDER BY seq", after)) server.send(JSON.stringify({ k: "note", seq: r.seq, d: r.s }));
     } else {
       const after = Math.max(0, Number(url.searchParams.get("after")) || 0);
-      server.send(JSON.stringify({ k: "sync", on: this.hosts().length > 0, state: this.state(), max: this.max() }));
+      server.send(JSON.stringify({ k: "sync", on: this.hosts().length > 0, kind: this.kind(), state: this.state(), max: this.max() }));
       for (const r of this.sql.exec("SELECT seq, d FROM feed WHERE seq > ? ORDER BY seq", after)) server.send(JSON.stringify({ k: "feed", seq: r.seq, d: r.d }));
       server.send(JSON.stringify({ k: "synced" }));
       this.watch();
@@ -60,6 +88,7 @@ export class Room extends DurableObject {
 
   hosts() { return this.ctx.getWebSockets("host").filter((w) => w.readyState === 1); }
   state() { return [...this.sql.exec("SELECT v FROM kv WHERE k = 'state'")][0]?.v ?? null; }
+  kind() { return [...this.sql.exec("SELECT v FROM kv WHERE k = 'kind'")][0]?.v === "natro" ? "natro" : "lune"; }
 
   max() { return this.sql.exec("SELECT COALESCE(MAX(seq), 0) AS n FROM feed").one().n; }
 
@@ -108,7 +137,7 @@ export class Room extends DurableObject {
 
   gone(role, ws) {
     if (role === "phone") this.watch(ws);
-    else if (role === "host" && !this.hosts().some((h) => h !== ws)) this.toPhones({ k: "host", on: false });
+    else if (role === "host" && !this.hosts().some((h) => h !== ws)) this.toPhones({ k: "host", on: false, kind: this.kind() });
   }
 
   watch(leaving) {
