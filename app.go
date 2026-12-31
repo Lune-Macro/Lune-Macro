@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -525,15 +526,31 @@ func (a *App) ToolTestKeys() {
 	})
 }
 
+func robloxShot() (*image.RGBA, error) {
+	h := win.FindRoblox()
+	if h == 0 {
+		return nil, errors.New("Roblox Player isn't open")
+	}
+	if win.Minimized(h) {
+		return nil, errors.New("Roblox is minimized")
+	}
+	img := win.CaptureWindow(h)
+	if img == nil {
+		return nil, errors.New("Roblox didn't give a picture. Make sure it isn't minimized")
+	}
+	return img, nil
+}
+
 func (a *App) ToolScreenshot() {
-	if !a.eng.Attach() {
-		a.Log("error", "Roblox not found.")
+	img, err := robloxShot()
+	if err != nil {
+		a.Log("error", err.Error()+".")
 		return
 	}
 	home, _ := os.UserHomeDir()
 	path := filepath.Join(home, "Pictures", "lune_"+time.Now().Format("20060102_150405")+".png")
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)
-	if err := savePNG(path, win.CaptureGame(a.eng.Rect, 0, 0, 0, 0)); err != nil {
+	if err := savePNG(path, img); err != nil {
 		a.Log("error", "Couldn't save screenshot: "+err.Error())
 		return
 	}

@@ -4,6 +4,7 @@ package win
 
 import (
 	"image"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -42,7 +43,36 @@ var (
 	pDeleteDC               = gdi32.NewProc("DeleteDC")
 
 	pGetCurrentThreadId = kernel32.NewProc("GetCurrentThreadId")
+
+	pGetWindowThreadProcessId  = user32.NewProc("GetWindowThreadProcessId")
+	pPrintWindow               = user32.NewProc("PrintWindow")
+	pOpenProcess               = kernel32.NewProc("OpenProcess")
+	pCloseHandle               = kernel32.NewProc("CloseHandle")
+	pQueryFullProcessImageName = kernel32.NewProc("QueryFullProcessImageNameW")
 )
+
+func exeName(h uintptr) string {
+	var pid uint32
+	pGetWindowThreadProcessId.Call(h, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 {
+		return ""
+	}
+	ph, _, _ := pOpenProcess.Call(0x1000, 0, uintptr(pid))
+	if ph == 0 {
+		return ""
+	}
+	defer pCloseHandle.Call(ph)
+	buf := make([]uint16, 1024)
+	n := uint32(len(buf))
+	if ok, _, _ := pQueryFullProcessImageName.Call(ph, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n))); ok == 0 {
+		return ""
+	}
+	full := syscall.UTF16ToString(buf[:n])
+	if i := strings.LastIndexAny(full, `\/`); i >= 0 {
+		full = full[i+1:]
+	}
+	return full
+}
 
 type Rect struct{ X, Y, W, H int }
 
@@ -74,7 +104,8 @@ func FindRoblox() uintptr {
 	if findCB == 0 {
 		findCB = syscall.NewCallback(func(h, _ uintptr) uintptr {
 			if v, _, _ := pIsWindowVisible.Call(h); v != 0 &&
-				text(h, pGetWindowTextW) == "Roblox" && text(h, pGetClassNameW) == "WINDOWSCLIENT" {
+				text(h, pGetWindowTextW) == "Roblox" && text(h, pGetClassNameW) == "WINDOWSCLIENT" &&
+				strings.EqualFold(exeName(h), "RobloxPlayerBeta.exe") {
 				findHwnd = h
 				return 0
 			}
@@ -184,6 +215,42 @@ func CaptureGame(r Rect, x, y, w, h int) *image.RGBA {
 		h = r.H - y
 	}
 	return Capture(r.X+x, r.Y+y, w, h)
+}
+
+func Minimized(h uintptr) bool { r, _, _ := pIsIconic.Call(h); return r != 0 }
+
+func CaptureWindow(h uintptr) *image.RGBA {
+	r := ClientRect(h)
+	if !r.Ok() || Minimized(h) {
+		return nil
+	}
+	screen, _, _ := pGetDC.Call(0)
+	defer pReleaseDC.Call(0, screen)
+	mem, _, _ := pCreateCompatibleDC.Call(screen)
+	defer pDeleteDC.Call(mem)
+	bmp, _, _ := pCreateCompatibleBitmap.Call(screen, uintptr(r.W), uintptr(r.H))
+	defer pDeleteObject.Call(bmp)
+	old, _, _ := pSelectObject.Call(mem, bmp)
+	ok, _, _ := pPrintWindow.Call(h, mem, 3)
+	pSelectObject.Call(mem, old)
+	if ok == 0 {
+		return nil
+	}
+	bi := bitmapInfoHeader{Size: 40, Width: int32(r.W), Height: -int32(r.H), Planes: 1, BitCount: 32}
+	img := image.NewRGBA(image.Rect(0, 0, r.W, r.H))
+	pGetDIBits.Call(mem, bmp, 0, uintptr(r.H), uintptr(unsafe.Pointer(&img.Pix[0])), uintptr(unsafe.Pointer(&bi)), 0)
+	blank := true
+	for i := 0; i < len(img.Pix); i += 4 {
+		img.Pix[i], img.Pix[i+2] = img.Pix[i+2], img.Pix[i]
+		img.Pix[i+3] = 255
+		if blank && (img.Pix[i]|img.Pix[i+1]|img.Pix[i+2]) != 0 {
+			blank = false
+		}
+	}
+	if blank {
+		return nil
+	}
+	return img
 }
 
 func currentThreadID() uint32 { id, _, _ := pGetCurrentThreadId.Call(); return uint32(id) }

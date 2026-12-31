@@ -4,7 +4,6 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"image/png"
 	"strings"
 	"sync"
@@ -13,7 +12,6 @@ import (
 	"lune/internal/engine"
 	"lune/internal/quests"
 	"lune/internal/remote"
-	"lune/internal/win"
 )
 
 // The Discord bot (Settings → Discord bot): lets the people you allow start, pause and stop Lune and
@@ -136,12 +134,9 @@ func (c botCtl) Status() remote.Status {
 }
 
 func (c botCtl) Screenshot() ([]byte, error) {
-	if !c.a.eng.Attach() {
-		return nil, errors.New("Roblox isn't open (or is minimized)")
-	}
-	img := win.CaptureGame(c.a.eng.Rect, 0, 0, 0, 0)
-	if img == nil {
-		return nil, errors.New("the capture came back empty")
+	img, err := robloxShot()
+	if err != nil {
+		return nil, err
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
