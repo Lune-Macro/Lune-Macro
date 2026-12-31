@@ -133,7 +133,7 @@ public final class LinkService extends Service implements Watch.Events {
     private Notification.Builder builder(String channel) {
         Notification.Builder b;
         try { b = Notification.Builder.class.getConstructor(Context.class, String.class).newInstance(this, channel); } catch (Exception e) { b = new Notification.Builder(this); }
-        return b.setSmallIcon(R.drawable.ic_note).setColor(0xFFFFA31A);
+        return b.setSmallIcon(R.drawable.ic_note).setColor(0xFFF7A52F);
     }
 
     private PendingIntent open(String room) {
